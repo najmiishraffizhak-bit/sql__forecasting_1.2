@@ -4,10 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Fleet Forecast Dashboard</title>
-    <!-- Plotly.js for the chart -->
+    <!-- Plotly.js for charts -->
     <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
-    <!-- Google Fonts -->
-    <link href="https://fonts.googleapis.com/css2?family=Segoe+UI:wght@400;600;700&display=swap" rel="stylesheet">
     <style>
         * {
             box-sizing: border-box;
@@ -305,13 +303,23 @@
             padding: 20px 0;
             text-align: center;
         }
-        /* Scrollable table container */
-        .scroll-table {
-            max-height: 480px;
-            overflow: auto;
-            border: 1px solid #d0d7de;
+        /* Loading */
+        .loading {
+            font-size: 16px;
+            color: #64748b;
+            padding: 40px 0;
+            text-align: center;
+            font-style: italic;
+        }
+        .error-box {
+            border: 1px solid #fca5a5;
+            background: #fef2f2;
+            color: #991b1b;
+            padding: 16px 20px;
             border-radius: 6px;
-            background: #ffffff;
+            margin: 20px 0;
+            font-size: 14px;
+            line-height: 1.6;
         }
         /* Responsive */
         @media (max-width: 900px) {
@@ -330,10 +338,6 @@
                 font-size: 13px;
             }
         }
-        /* Utility */
-        .mt-2 { margin-top: 8px; }
-        .mb-2 { margin-bottom: 8px; }
-        .text-muted { color: #64748b; }
     </style>
 </head>
 <body>
@@ -342,7 +346,7 @@
         <div class="page-title">Fleet Forecast Dashboard</div>
         <div class="page-subtitle">
             Truck lifecycle, margin analysis, and meter forecasting &mdash;
-            <span id="truckCount">0</span> machine(s) in fleet
+            <span id="truckCount">—</span> machine(s) in fleet
         </div>
 
         <!-- Filter bar -->
@@ -381,26 +385,21 @@
 
         <!-- Page content -->
         <div class="page-content" id="pageContent">
-            <!-- Page 1: Truck Lifecycle -->
             <div class="page active" id="page-lifecycle">
-                <div id="lifecycleContent"></div>
+                <div id="lifecycleContent"><div class="loading">Loading data…</div></div>
             </div>
-
-            <!-- Page 2: Margin -->
             <div class="page" id="page-margin">
-                <div id="marginContent"></div>
+                <div id="marginContent"><div class="loading">Loading data…</div></div>
             </div>
-
-            <!-- Page 3: Forecast Summary -->
             <div class="page" id="page-forecast">
-                <div id="forecastContent"></div>
+                <div id="forecastContent"><div class="loading">Loading data…</div></div>
             </div>
         </div>
     </div>
 
     <script>
         // ============================================================
-        // CONFIGURATION
+        // CONFIGURATION — matches the Python script's SETTINGS block
         // ============================================================
         const CONFIG = {
             METER_TARGET: 15000,
@@ -422,165 +421,12 @@
         };
 
         // ============================================================
-        // MOCK DATA GENERATOR
-        // Replace with your actual data (JSON, API, etc.)
+        // DATA (filled by loadData)
         // ============================================================
-        function generateMockData() {
-            const customers = ["C001", "C002", "C003", "C004", "C005"];
-            const groups = ["G-A", "G-B", "G-C", "G-D"];
-            const sites = ["Site Alpha", "Site Beta", "Site Gamma", "Site Delta", "Site Epsilon"];
-            const serials = [];
-
-            // Generate ~40 machines
-            for (let i = 0; i < 40; i++) {
-                const customer = customers[i % customers.length];
-                const group = groups[i % groups.length];
-                const site = sites[i % sites.length];
-                const serial = "SN-" + String(1000 + i).padStart(4, '0');
-                serials.push({ serial, customer, group, site });
-            }
-
-            // Generate per-machine monthly history and forecast
-            const results = {};
-            const info = {};
-
-            serials.forEach((m, idx) => {
-                const seed = idx * 7 + 13;
-                const startYear = 2018 + (idx % 4);
-                const startMonth = (idx * 3) % 12;
-                const nMonths = 24 + (idx * 5) % 60; // 24–83 months of history
-
-                const months = [];
-                for (let k = 0; k < nMonths; k++) {
-                    const d = new Date(startYear, startMonth + k, 1);
-                    months.push(d);
-                }
-
-                // Meter: increasing with noise, sometimes plateau
-                let meterVal = 500 + (idx * 137) % 3000;
-                const meter = [];
-                for (let k = 0; k < nMonths; k++) {
-                    meterVal += 50 + (Math.sin(k / 3 + seed) * 30) + (Math.random() * 20 - 10);
-                    if (k > nMonths * 0.7 && idx % 5 === 0) meterVal -= 20; // occasional dip
-                    meter.push(Math.max(0, Math.round(meterVal)));
-                }
-
-                // Margin: starts high, gently declines
-                let marginVal = 0.45 + (idx * 0.01) % 0.15;
-                const margin = [];
-                for (let k = 0; k < nMonths; k++) {
-                    marginVal -= 0.003 + Math.sin(k / 4 + seed) * 0.002;
-                    marginVal = Math.max(0.05, Math.min(0.65, marginVal));
-                    margin.push(marginVal);
-                }
-
-                const lastMonth = months[months.length - 1];
-
-                // Forecast: extend 15 years (180 months)
-                const nForecast = CONFIG.HORIZON_YEARS * 12;
-                const future = [];
-                for (let k = 1; k <= nForecast; k++) {
-                    const d = new Date(lastMonth.getFullYear(), lastMonth.getMonth() + k, 1);
-                    future.push(d);
-                }
-
-                // Meter forecast: continue trend
-                const lastMeter = meter[meter.length - 1];
-                const meterSlope = (meter[meter.length - 1] - meter[Math.max(0, meter.length - 12)]) / Math.min(12, meter.length);
-                const fMeter = future.map((d, k) => {
-                    return Math.max(0, lastMeter + meterSlope * (k + 1) * (0.7 + Math.random() * 0.6));
-                });
-
-                // Margin forecast: declining
-                const lastMargin = margin[margin.length - 1];
-                const decline = Math.min(CONFIG.MARGIN_MAX_DECLINE,
-                    Math.max(CONFIG.MARGIN_MIN_DECLINE,
-                        (margin[margin.length - 1] - margin[Math.max(0, margin.length - 12)]) / Math.min(12, margin.length) * -1));
-                const fMargin = future.map((d, k) => {
-                    const val = lastMargin - decline * (k + 1) * Math.pow(CONFIG.MARGIN_DAMPING, (k + 1) / 12);
-                    return Math.max(CONFIG.MARGIN_FLOOR, val);
-                });
-
-                // Determine hits
-                const meterHitIdx = fMeter.findIndex(v => v >= CONFIG.METER_TARGET);
-                const meterHit = meterHitIdx >= 0 ? future[meterHitIdx] : null;
-                const marginHitIdx = fMargin.findIndex(v => v <= CONFIG.MARGIN_TARGET);
-                const marginHit = marginHitIdx >= 0 ? future[marginHitIdx] : null;
-
-                // Lines meet: scaled crossing
-                const allMeter = [...meter, ...fMeter];
-                const allMargin = [...margin, ...fMargin];
-                const minMeter = Math.min(...allMeter), maxMeter = Math.max(...allMeter);
-                const minMargin = Math.min(...allMargin), maxMargin = Math.max(...allMargin);
-                const scaleMeter = v => (v - minMeter) / (maxMeter - minMeter || 1);
-                const scaleMargin = v => (v - minMargin) / (maxMargin - minMargin || 1);
-
-                let crossDate = null;
-                for (let k = nMonths; k < allMeter.length - 1; k++) {
-                    const d0 = scaleMeter(allMeter[k]) - scaleMargin(allMargin[k]);
-                    const d1 = scaleMeter(allMeter[k + 1]) - scaleMargin(allMargin[k + 1]);
-                    if (d0 < 0 && d1 >= 0) {
-                        const frac = -d0 / (d1 - d0);
-                        const t0 = k < future.length ? future[k - nMonths] : lastMonth;
-                        const t1 = (k + 1) < future.length ? future[k + 1 - nMonths] : lastMonth;
-                        crossDate = new Date(t0.getTime() + (t1.getTime() - t0.getTime()) * frac);
-                        break;
-                    }
-                }
-
-                const contractYear = (date, start) => {
-                    if (!date) return null;
-                    return ((date.getFullYear() - start.getFullYear()) * 12 + date.getMonth() - start.getMonth()) / 12 + 1;
-                };
-
-                results[m.serial] = {
-                    months, meter, margin, fMeter, fMargin, future,
-                    nMonths, lastMonth,
-                    forecast: nMonths >= CONFIG.MIN_FORECAST_MONTHS,
-                    short: nMonths < CONFIG.FULL_HISTORY_MONTHS,
-                    empty: false,
-                };
-
-                info[m.serial] = {
-                    fullMeter: allMeter,
-                    fullMargin: allMargin,
-                    meterHit, marginHit,
-                    crossDate,
-                    crossYear: crossDate ? Math.round(contractYear(crossDate, months[0])) : null,
-                    meterYear: meterHit ? Math.round(contractYear(meterHit, months[0])) : null,
-                    marginYear: marginHit ? Math.round(contractYear(marginHit, months[0])) : null,
-                    meterDone: meter[meter.length - 1] >= CONFIG.METER_TARGET,
-                    marginDone: margin[margin.length - 1] <= CONFIG.MARGIN_TARGET,
-                    months, meter, margin, fMeter, fMargin, future,
-                    lastMonth,
-                    forecast: nMonths >= CONFIG.MIN_FORECAST_MONTHS,
-                    short: nMonths < CONFIG.FULL_HISTORY_MONTHS,
-                    empty: false,
-                };
-            });
-
-            // Add a few empty machines
-            ["SN-9990", "SN-9991", "SN-9992"].forEach((s, i) => {
-                const m = { serial: s, customer: customers[i % customers.length], group: groups[i % groups.length], site: sites[i % sites.length] };
-                serials.push(m);
-                results[s] = { months: [], meter: [], margin: [], fMeter: [], fMargin: [], future: [], nMonths: 0, empty: true, forecast: false, short: true };
-                info[s] = { empty: true, fullMeter: [], fullMargin: [], meterHit: null, marginHit: null, crossDate: null, crossYear: null, meterYear: null, marginYear: null, meterDone: false, marginDone: false };
-            });
-
-            return { serials, results, info };
-        }
-
-        // ============================================================
-        // DATA LOAD
-        // ============================================================
-        const mock = generateMockData();
-        const META = mock.serials;
-        const RESULTS = mock.results;
-        const INFO = mock.info;
+        let META = [];
+        let RESULTS = {};
+        let INFO = {};
         const LABELS = {};
-        META.forEach(m => { LABELS[m.serial] = { customer: m.customer, group: m.group, site: m.site }; });
-
-        document.getElementById('truckCount').textContent = META.length;
 
         // ============================================================
         // HELPERS
@@ -601,13 +447,6 @@
             return dt.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
         }
 
-        function fmtDateShort(d) {
-            if (!d) return '';
-            const dt = d instanceof Date ? d : new Date(d);
-            if (isNaN(dt)) return '';
-            return dt.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
-        }
-
         function contractYear(date, start) {
             if (!date || !start) return null;
             return ((date.getFullYear() - start.getFullYear()) * 12 + date.getMonth() - start.getMonth()) / 12 + 1;
@@ -616,12 +455,7 @@
         // ============================================================
         // FILTER STATE
         // ============================================================
-        const state = {
-            customer: '',
-            serial: '',
-            group: '',
-            sort: 'meet',
-        };
+        const state = { customer: '', serial: '', group: '', sort: 'meet' };
 
         // ============================================================
         // SORTING
@@ -671,30 +505,18 @@
         }
 
         function updateDropdowns() {
-            const customers = [...new Set(META.map(m => m.customer))].sort();
-            const serials = [...new Set(META.map(m => m.serial))].sort();
-            const groups = [...new Set(META.map(m => m.group))].sort();
+            const customers = [...new Set(META.map(m => m.customer))].filter(Boolean).sort();
+            const serials = [...new Set(META.map(m => m.serial))].filter(Boolean).sort();
+            const groups = [...new Set(META.map(m => m.group))].filter(Boolean).sort();
 
-            // Customer
-            const selC = document.getElementById('selectCustomer');
-            const curC = selC.value;
-            selC.innerHTML = '<option value="">All</option>' +
-                customers.map(c => `<option value="${c}">${c}</option>`).join('');
-            if (customers.includes(curC)) selC.value = curC;
-
-            // Serial
-            const selS = document.getElementById('selectSerial');
-            const curS = selS.value;
-            selS.innerHTML = '<option value="">All</option>' +
-                serials.map(s => `<option value="${s}">${s}</option>`).join('');
-            if (serials.includes(curS)) selS.value = curS;
-
-            // Group
-            const selG = document.getElementById('selectGroup');
-            const curG = selG.value;
-            selG.innerHTML = '<option value="">All</option>' +
-                groups.map(g => `<option value="${g}">${g}</option>`).join('');
-            if (groups.includes(curG)) selG.value = curG;
+            const fill = (sel, values, cur) => {
+                sel.innerHTML = '<option value="">All</option>' +
+                    values.map(v => `<option value="${v}">${v}</option>`).join('');
+                if (values.includes(cur)) sel.value = cur;
+            };
+            fill(document.getElementById('selectCustomer'), customers, state.customer);
+            fill(document.getElementById('selectSerial'), serials, state.serial);
+            fill(document.getElementById('selectGroup'), groups, state.group);
         }
 
         // ============================================================
@@ -707,7 +529,6 @@
                 return '<div class="empty-msg">No machines match these filters.</div>';
             }
 
-            // Build per-site aggregation
             const siteMap = {};
             serials.forEach(s => {
                 const r = RESULTS[s];
@@ -724,22 +545,17 @@
             });
 
             const rows = Object.values(siteMap).map(v => ({
-                site: v.site,
-                cust: v.cust,
-                group: v.group,
-                n: v.n,
+                site: v.site, cust: v.cust, group: v.group, n: v.n,
                 meterAvg: v.meterYears.length ? v.meterYears.reduce((a, b) => a + b, 0) / v.meterYears.length : null,
                 marginAvg: v.marginYears.length ? v.marginYears.reduce((a, b) => a + b, 0) / v.marginYears.length : null,
             }));
 
-            // Sort by site, customer, group
             rows.sort((a, b) => {
                 if (a.site !== b.site) return a.site.localeCompare(b.site);
                 if (a.cust !== b.cust) return a.cust.localeCompare(b.cust);
                 return a.group.localeCompare(b.group);
             });
 
-            // Total row
             const allMeterYears = [];
             const allMarginYears = [];
             serials.forEach(s => {
@@ -750,7 +566,6 @@
             const totalMeter = allMeterYears.length ? allMeterYears.reduce((a, b) => a + b, 0) / allMeterYears.length : null;
             const totalMargin = allMarginYears.length ? allMarginYears.reduce((a, b) => a + b, 0) / allMarginYears.length : null;
 
-            // Build HTML
             let html = '<div class="table-wrap"><table>';
             html += `<caption>Truck lifecycle &mdash; average contract year at which a truck first reaches ${CONFIG.METER_TARGET.toLocaleString()} on the meter, and first falls to ${(CONFIG.MARGIN_TARGET * 100).toFixed(0)}% margin. Year 1 = each truck's first invoice month. Color indicates speed: Dark Red = reached early (faster), Light Red = reached late (slower). Averages use actual + forecast data; trucks that never reach a target within Year ${CONFIG.TABLE_YEARS} are excluded from that column's average (blank = no truck in this group ever reaches it).</caption>`;
             html += '<thead><tr>';
@@ -771,12 +586,8 @@
                 </tr>`;
             });
 
-            // Total row
             html += `<tr class="total-row">
-                <td>Total</td>
-                <td></td>
-                <td></td>
-                <td>${serials.length}</td>
+                <td>Total</td><td></td><td></td><td>${serials.length}</td>
                 <td>${totalMeter !== null ? styleHeatmap(totalMeter) : '<span style="color:#aaa;">—</span>'}</td>
                 <td>${totalMargin !== null ? styleHeatmap(totalMargin) : '<span style="color:#aaa;">—</span>'}</td>
             </tr>`;
@@ -801,8 +612,6 @@
                 return '<div class="empty-msg">No machines match these filters.</div>';
             }
             const sorted = sortSerials(serials, mode || 'margin');
-
-            // Build year-end table: for each serial, Year 1..20 meter & margin
             const years = Array.from({ length: CONFIG.TABLE_YEARS }, (_, i) => i + 1);
 
             let html = '<div class="table-wrap"><table>';
@@ -826,11 +635,9 @@
                     const isForecast = yearEnd > lastAct;
                     let val = null;
                     if (yearEnd <= lastAct) {
-                        // Find closest actual month
                         const idx = r.months.findIndex(m => m.getTime() === yearEnd.getTime());
                         if (idx >= 0) val = r.meter[idx];
                     } else {
-                        // Find in forecast
                         const idx = r.future.findIndex(m => m.getTime() === yearEnd.getTime());
                         if (idx >= 0) val = r.fMeter[idx];
                     }
@@ -896,8 +703,12 @@
                 return noneText === undefined ? 'not within the forecast horizon' : (date ? `${fmtDate(date)} (Year ${Math.round(contractYear(date, start))})` : noneText);
             };
 
+            const crossIdx = a.crossDate ? Math.min(
+                a.fullMeter.length - 1,
+                Math.max(0, Math.round((a.crossDate - start) / (1000 * 60 * 60 * 24 * 30.44)))
+            ) : -1;
             const meet = a.crossDate
-                ? `${fmtDate(a.crossDate)} (Year ${a.crossYear}) — meter ~ ${a.fullMeter[Math.min(a.fullMeter.length - 1, Math.round((a.crossDate - start) / (1000 * 60 * 60 * 24 * 30.44)))]?.toLocaleString() || '?'}, margin ~ ${(a.fullMargin[Math.min(a.fullMargin.length - 1, Math.round((a.crossDate - start) / (1000 * 60 * 60 * 24 * 30.44)))] * 100)?.toFixed(0) || '?'}%`
+                ? `${fmtDate(a.crossDate)} (Year ${a.crossYear}) — meter ~ ${a.fullMeter[crossIdx]?.toLocaleString() ?? '?'}, margin ~ ${(a.fullMargin[crossIdx] * 100)?.toFixed(0) ?? '?'}%`
                 : 'not within the forecast horizon';
 
             let html = `<div class="summary-box">
@@ -931,9 +742,7 @@
             const fullMeter = a.fullMeter || [];
             const fullMargin = a.fullMargin || [];
 
-            // Combine dates
             const allDates = [...r.months, ...r.future];
-            // Slice to actual + forecast up to 15 years
             const horizonMonths = CONFIG.HORIZON_YEARS * 12;
             const nActual = r.months.length;
             const nTotal = nActual + Math.min(r.future.length, horizonMonths);
@@ -942,7 +751,6 @@
             const meterVals = [...r.meter, ...r.fMeter.slice(0, nTotal - nActual)];
             const marginVals = [...r.margin, ...r.fMargin.slice(0, nTotal - nActual)];
 
-            // Scale both to 0-100
             const minM = Math.min(...meterVals), maxM = Math.max(...meterVals);
             const minG = Math.min(...marginVals), maxG = Math.max(...marginVals);
             const scaleM = v => maxM !== minM ? ((v - minM) / (maxM - minM)) * 100 : 50;
@@ -951,7 +759,6 @@
             const meterScaled = meterVals.map(scaleM);
             const marginScaled = marginVals.map(scaleG);
 
-            // Split actual vs forecast
             const actualDates = dates.slice(0, nActual);
             const forecastDates = dates.slice(nActual);
             const meterActualScaled = meterScaled.slice(0, nActual);
@@ -959,10 +766,8 @@
             const marginActualScaled = marginScaled.slice(0, nActual);
             const marginForecastScaled = marginScaled.slice(nActual);
 
-            // Build traces
             const traces = [];
 
-            // Meter actual
             traces.push({
                 x: actualDates,
                 y: meterActualScaled,
@@ -972,7 +777,6 @@
                 customdata: meterVals.slice(0, nActual),
                 hovertemplate: 'Meter (actual): %{customdata:,.0f}<extra></extra>',
             });
-            // Meter forecast
             if (meterForecastScaled.length) {
                 traces.push({
                     x: [actualDates[actualDates.length - 1], ...forecastDates],
@@ -984,7 +788,6 @@
                     hovertemplate: 'Meter (forecast): %{customdata:,.0f}<extra></extra>',
                 });
             }
-            // Margin actual
             traces.push({
                 x: actualDates,
                 y: marginActualScaled,
@@ -994,7 +797,6 @@
                 customdata: marginVals.slice(0, nActual),
                 hovertemplate: 'Margin % (actual): %{customdata:.1%}<extra></extra>',
             });
-            // Margin forecast
             if (marginForecastScaled.length) {
                 traces.push({
                     x: [actualDates[actualDates.length - 1], ...forecastDates],
@@ -1007,17 +809,15 @@
                 });
             }
 
-            // Cross marker
             if (a.crossDate) {
                 const crossIdx = dates.findIndex(d => d >= a.crossDate);
                 if (crossIdx >= 0) {
-                    const crossScaled = meterScaled[crossIdx];
                     traces.push({
                         x: [a.crossDate],
-                        y: [crossScaled],
+                        y: [meterScaled[crossIdx]],
                         mode: 'markers+text',
                         marker: { size: 14, color: 'black', symbol: 'x' },
-                        text: [`Lines meet${BR}${fmtDateShort(a.crossDate)}`],
+                        text: [`Lines meet${BR}${fmtDate(a.crossDate)}`],
                         textposition: 'top center',
                         showlegend: false,
                         hoverinfo: 'skip',
@@ -1025,7 +825,6 @@
                 }
             }
 
-            // Threshold lines
             const yMeterTarget = scaleM(CONFIG.METER_TARGET);
             const yMarginTarget = scaleG(CONFIG.MARGIN_TARGET);
 
@@ -1043,42 +842,34 @@
                 });
             }
 
-            // Hit markers
             if (a.meterHit) {
-                const idx = dates.findIndex(d => d >= a.meterHit);
-                if (idx >= 0) {
-                    traces.push({
-                        x: [a.meterHit], y: [yMeterTarget],
-                        mode: 'markers+text',
-                        marker: { size: 11, color: 'royalblue', symbol: 'diamond' },
-                        text: [`Meter hits ${CONFIG.METER_TARGET.toLocaleString()}${BR}${fmtDateShort(a.meterHit)}`],
-                        textposition: 'top right',
-                        showlegend: false, hoverinfo: 'skip',
-                    });
-                }
+                traces.push({
+                    x: [a.meterHit], y: [yMeterTarget],
+                    mode: 'markers+text',
+                    marker: { size: 11, color: 'royalblue', symbol: 'diamond' },
+                    text: [`Meter hits ${CONFIG.METER_TARGET.toLocaleString()}${BR}${fmtDate(a.meterHit)}`],
+                    textposition: 'top right',
+                    showlegend: false, hoverinfo: 'skip',
+                });
             }
             if (a.marginHit) {
-                const idx = dates.findIndex(d => d >= a.marginHit);
-                if (idx >= 0) {
-                    traces.push({
-                        x: [a.marginHit], y: [yMarginTarget],
-                        mode: 'markers+text',
-                        marker: { size: 11, color: 'crimson', symbol: 'diamond' },
-                        text: [`Margin hits ${(CONFIG.MARGIN_TARGET * 100).toFixed(0)}%${BR}${fmtDateShort(a.marginHit)}`],
-                        textposition: 'top right',
-                        showlegend: false, hoverinfo: 'skip',
-                    });
-                }
+                traces.push({
+                    x: [a.marginHit], y: [yMarginTarget],
+                    mode: 'markers+text',
+                    marker: { size: 11, color: 'crimson', symbol: 'diamond' },
+                    text: [`Margin hits ${(CONFIG.MARGIN_TARGET * 100).toFixed(0)}%${BR}${fmtDate(a.marginHit)}`],
+                    textposition: 'top right',
+                    showlegend: false, hoverinfo: 'skip',
+                });
             }
 
-            // Chart title
             const when = (date, done) => {
                 if (done) return 'already reached';
-                return date ? `${fmtDateShort(date)}` : 'not within forecast';
+                return date ? `${fmtDate(date)}` : 'not within forecast';
             };
             const meterVal = when(a.meterHit, a.meterDone);
             const marginVal = when(a.marginHit, a.marginDone);
-            const meetVal = a.crossDate ? fmtDateShort(a.crossDate) : 'not within forecast';
+            const meetVal = a.crossDate ? fmtDate(a.crossDate) : 'not within forecast';
 
             const titleHtml = `<b>Machine ${serial}</b> is expected to:<br>
                 <span style="color:#1d4ed8"><b>Meter hit ${CONFIG.METER_TARGET.toLocaleString()}: ${meterVal}</b></span>
@@ -1086,38 +877,44 @@
                 <span style="color:#be123c"><b>Margin fall to ${(CONFIG.MARGIN_TARGET * 100).toFixed(0)}%: ${marginVal}</b></span><br>
                 <span style="color:#15803d"><b>Lines meet: ${meetVal}</b></span>`;
 
+            const chartId = 'chart-' + serial.replace(/[^a-zA-Z0-9_-]/g, '_');
+
+            // Schedule the Plotly render after the container is injected
+            const renderScript = `
+                (function(){
+                    const el = document.getElementById('${chartId}');
+                    if (!el) return;
+                    const traceData = ${JSON.stringify(traces)};
+                    const layout = {
+                        autosize: true,
+                        height: 600,
+                        hovermode: 'x unified',
+                        template: 'plotly_white',
+                        margin: { t: 40, b: 130, l: 50, r: 60 },
+                        legend: {
+                            orientation: 'h', yanchor: 'top', y: -0.12,
+                            xanchor: 'center', x: 0.5,
+                            itemclick: false, itemdoubleclick: false,
+                        },
+                        shapes: ${JSON.stringify(shapes)},
+                        xaxis: {
+                            title: 'Date',
+                            showline: true, linewidth: 2, linecolor: '#444', mirror: true,
+                            showgrid: false, automargin: true,
+                        },
+                        yaxis: {
+                            showticklabels: false, showline: true, showgrid: false,
+                            linewidth: 2, linecolor: '#444', mirror: true,
+                            range: [-8, 115],
+                        },
+                    };
+                    Plotly.newPlot(el, traceData, layout, { displaylogo: false, responsive: true });
+                })();
+            `;
+
             return `<div class="chart-title">${titleHtml}</div>
-                <div id="chart-${serial}" class="chart-container"></div>
-                <script>
-                    (function() {
-                        const traceData = ${JSON.stringify(traces)};
-                        const layout = {
-                            autosize: true,
-                            height: 600,
-                            hovermode: 'x unified',
-                            template: 'plotly_white',
-                            margin: { t: 40, b: 130, l: 50, r: 60 },
-                            legend: {
-                                orientation: 'h', yanchor: 'top', y: -0.12,
-                                xanchor: 'center', x: 0.5,
-                                itemclick: false, itemdoubleclick: false,
-                            },
-                            shapes: ${JSON.stringify(shapes)},
-                            xaxis: {
-                                title: 'Date',
-                                showline: true, linewidth: 2, linecolor: '#444', mirror: true,
-                                showgrid: false,
-                                automargin: true,
-                            },
-                            yaxis: {
-                                showticklabels: false, showline: true, showgrid: false,
-                                linewidth: 2, linecolor: '#444', mirror: true,
-                                range: [-8, 115],
-                            },
-                        };
-                        Plotly.newPlot('chart-${serial}', traceData, layout, { displaylogo: false, responsive: true });
-                    })();
-                <\/script>`;
+                <div id="${chartId}" class="chart-container"></div>
+                <script>${renderScript}<\/script>`;
         }
 
         // ---------- FLEET SUMMARY ----------
@@ -1150,7 +947,6 @@
 
             customers.forEach(c => {
                 const m = customerMap[c];
-                // Meter row
                 html += `<tr><td rowspan="2">${c}</td><td rowspan="2">${m.n}</td><td>Meter reaches ${CONFIG.METER_TARGET.toLocaleString()}</td>`;
                 let totalM = 0;
                 years.forEach(y => {
@@ -1161,7 +957,6 @@
                 });
                 html += `<td style="font-weight:bold;">${totalM.toLocaleString()}</td></tr>`;
 
-                // Margin row
                 html += `<tr><td>Margin falls to ${(CONFIG.MARGIN_TARGET * 100).toFixed(0)}%</td>`;
                 let totalG = 0;
                 years.forEach(y => {
@@ -1173,7 +968,6 @@
                 html += `<td style="font-weight:bold;">${totalG.toLocaleString()}</td></tr>`;
             });
 
-            // Total row
             const totalMeter = {};
             const totalMargin = {};
             let totalTrucks = 0;
@@ -1225,7 +1019,6 @@
             const el = document.getElementById('marginContent');
             let html = '<div class="section-title">Margin</div>';
             html += buildMarginTable(serials, mode);
-            // Also add fleet summary for margin
             html += '<div class="section-title" style="margin-top:24px;">Fleet Summary</div>';
             html += buildFleetSummary(serials);
             el.innerHTML = html;
@@ -1240,7 +1033,6 @@
                 return;
             }
 
-            // Show single machine if serial filter is set
             if (state.serial && serials.length === 1) {
                 const s = serials[0];
                 let html = buildForecastSummary(s);
@@ -1250,18 +1042,22 @@
                 html += buildChart(s);
                 el.innerHTML = html;
             } else {
-                // Multi-machine: show message + table of first few
                 let html = `<div class="multi-msg">
                     <div class="big-title">Forecast summary</div>
                     <div class="sub-title">(only show 1 machine at a time)</div>
                     <div class="hint">Select a Serial Number in the filter above to see its summary and chart.</div>
                 </div>`;
-                // Show top 20 machines by sort
                 const sorted = sortSerials(serials, state.sort);
                 const top = sorted.slice(0, 20);
                 html += buildMarginTable(top, state.sort);
                 el.innerHTML = html;
             }
+        }
+
+        function renderAll() {
+            renderLifecycle();
+            renderMargin();
+            renderForecast();
         }
 
         // ============================================================
@@ -1287,7 +1083,6 @@
         }
 
         function onSearchInput() {
-            // Sync text input to dropdown if exact match
             const txtC = document.getElementById('filterCustomer').value.trim().toLowerCase();
             const txtS = document.getElementById('filterSerial').value.trim().toLowerCase();
             const txtG = document.getElementById('filterGroup').value.trim().toLowerCase();
@@ -1296,12 +1091,10 @@
             const selS = document.getElementById('selectSerial');
             const selG = document.getElementById('selectGroup');
 
-            // If text is empty, reset to All
             if (!txtC) selC.value = '';
             if (!txtS) selS.value = '';
             if (!txtG) selG.value = '';
 
-            // If text exactly matches an option, select it
             [...selC.options].forEach(o => { if (o.value && o.value.toLowerCase() === txtC) selC.value = o.value; });
             [...selS.options].forEach(o => { if (o.value && o.value.toLowerCase() === txtS) selS.value = o.value; });
             [...selG.options].forEach(o => { if (o.value && o.value.toLowerCase() === txtG) selG.value = o.value; });
@@ -1309,21 +1102,134 @@
             onFilterChange();
         }
 
-        function renderAll() {
-            renderLifecycle();
-            renderMargin();
-            renderForecast();
+        // ============================================================
+        // DATA LOADING
+        // Expects dashboard_data.json with this shape:
+        // {
+        //   "meta":    [ {serial, customer, group, site}, ... ],
+        //   "results": { "<serial>": { months[], meter[], margin[], f_meter[], f_margin[],
+        //                              n_months, short, forecast, empty, reason }, ... },
+        //   "info":    { "<serial>": { meter_hit, margin_hit, cross_date, cross_year,
+        //                              meter_done, margin_done, full_meter[], full_margin[] }, ... }
+        // }
+        // ============================================================
+        async function loadData() {
+            let payload;
+            try {
+                const resp = await fetch('dashboard_data.json', { cache: 'no-store' });
+                if (!resp.ok) throw new Error(`HTTP ${resp.status} — ${resp.statusText}`);
+                payload = await resp.json();
+            } catch (err) {
+                showError(
+                    'Could not load <code>dashboard_data.json</code>. ' +
+                    'Generate it with the Python export snippet, then serve this page from the same folder ' +
+                    '(e.g. <code>python -m http.server</code>) so the browser can fetch it.<br><br>' +
+                    '<b>Error:</b> ' + (err && err.message ? err.message : String(err))
+                );
+                return false;
+            }
+
+            if (!payload || !payload.meta || !payload.results || !payload.info) {
+                showError('dashboard_data.json is missing one of the required keys: <code>meta</code>, <code>results</code>, <code>info</code>.');
+                return false;
+            }
+
+            META = payload.meta.map(m => ({
+                serial: m.serial,
+                customer: m.customer,
+                group: m.group,
+                site: m.site,
+            }));
+
+            // Reset label map
+            Object.keys(LABELS).forEach(k => delete LABELS[k]);
+            META.forEach(m => { LABELS[m.serial] = { customer: m.customer, group: m.group, site: m.site }; });
+
+            RESULTS = {};
+            INFO = {};
+
+            const toDate = s => s ? new Date(s) : null;
+
+            META.forEach(m => {
+                const s = m.serial;
+                const r = payload.results[s];
+                const a = payload.info[s];
+                if (!r) return;
+
+                const months = (r.months || []).map(toDate);
+                const lastMonth = months.length ? months[months.length - 1] : null;
+
+                // Build the future date index from the forecast array length
+                const future = (r.f_meter || []).map((_, i) => {
+                    if (!lastMonth) return null;
+                    return new Date(lastMonth.getFullYear(), lastMonth.getMonth() + i + 1, 1);
+                });
+
+                RESULTS[s] = {
+                    months,
+                    meter: r.meter || [],
+                    margin: r.margin || [],
+                    fMeter: r.f_meter || [],
+                    fMargin: r.f_margin || [],
+                    future,
+                    nMonths: r.n_months || months.length,
+                    short: !!r.short,
+                    forecast: !!r.forecast,
+                    empty: !!r.empty,
+                    reason: r.reason || '',
+                    lastMonth,
+                };
+
+                const meterHit = a.meter_hit ? toDate(a.meter_hit) : null;
+                const marginHit = a.margin_hit ? toDate(a.margin_hit) : null;
+                const crossDate = a.cross_date ? toDate(a.cross_date) : null;
+
+                INFO[s] = {
+                    fullMeter: a.full_meter || [],
+                    fullMargin: a.full_margin || [],
+                    meterHit,
+                    marginHit,
+                    crossDate,
+                    crossYear: a.cross_year !== undefined ? a.cross_year : null,
+                    meterYear: meterHit && months.length ? Math.round(contractYear(meterHit, months[0])) : null,
+                    marginYear: marginHit && months.length ? Math.round(contractYear(marginHit, months[0])) : null,
+                    meterDone: !!a.meter_done,
+                    marginDone: !!a.margin_done,
+                    months: RESULTS[s].months,
+                    meter: RESULTS[s].meter,
+                    margin: RESULTS[s].margin,
+                    fMeter: RESULTS[s].fMeter,
+                    fMargin: RESULTS[s].fMargin,
+                    future: RESULTS[s].future,
+                    lastMonth,
+                    forecast: RESULTS[s].forecast,
+                    short: RESULTS[s].short,
+                    empty: RESULTS[s].empty,
+                };
+            });
+
+            document.getElementById('truckCount').textContent = META.length;
+            return true;
+        }
+
+        function showError(msg) {
+            const html = '<div class="error-box">' + msg + '</div>';
+            ['lifecycleContent', 'marginContent', 'forecastContent'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.innerHTML = html;
+            });
         }
 
         // ============================================================
         // INIT
         // ============================================================
-        function init() {
+        async function init() {
+            const ok = await loadData();
+            if (!ok) return;
+
             updateDropdowns();
-            // Set default sort
             document.getElementById('selectSort').value = 'meet';
 
-            // Event listeners
             document.getElementById('selectCustomer').addEventListener('change', onFilterChange);
             document.getElementById('selectSerial').addEventListener('change', onFilterChange);
             document.getElementById('selectGroup').addEventListener('change', onFilterChange);
