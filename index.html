@@ -1,1248 +1,997 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Fleet Forecast Dashboard</title>
-    <!-- Plotly.js for charts -->
-    <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
-    <style>
-        * {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-        }
-        body {
-            font-family: 'Segoe UI', Arial, sans-serif;
-            background: #f0f2f5;
-            color: #1e293b;
-            padding: 20px;
-        }
-        .dashboard {
-            max-width: 1440px;
-            margin: 0 auto;
-            background: #ffffff;
-            border-radius: 12px;
-            box-shadow: 0 4px 20px rgba(0,0,0,0.08);
-            padding: 24px 28px 32px;
-        }
-        /* Title */
-        .page-title {
-            font-size: 28px;
-            font-weight: 700;
-            color: #1e3a8a;
-            margin-bottom: 4px;
-            letter-spacing: -0.3px;
-        }
-        .page-subtitle {
-            font-size: 15px;
-            color: #64748b;
-            margin-bottom: 18px;
-            border-bottom: 2px solid #e2e8f0;
-            padding-bottom: 14px;
-        }
-        /* Filter bar */
-        .filter-bar {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 16px 24px;
-            align-items: flex-end;
-            background: #f8fafc;
-            border: 1px solid #e2e8f0;
-            border-radius: 10px;
-            padding: 16px 20px;
-            margin-bottom: 20px;
-        }
-        .filter-group {
-            display: flex;
-            flex-direction: column;
-            gap: 4px;
-            min-width: 180px;
-        }
-        .filter-group label {
-            font-size: 12px;
-            font-weight: 600;
-            color: #475569;
-            text-transform: uppercase;
-            letter-spacing: 0.3px;
-        }
-        .filter-group input,
-        .filter-group select {
-            padding: 8px 12px;
-            border: 1px solid #cbd5e1;
-            border-radius: 6px;
-            font-size: 14px;
-            font-family: 'Segoe UI', Arial, sans-serif;
-            background: #ffffff;
-            color: #1e293b;
-            outline: none;
-            transition: border-color 0.15s;
-            min-width: 180px;
-        }
-        .filter-group input:focus,
-        .filter-group select:focus {
-            border-color: #2563eb;
-            box-shadow: 0 0 0 2px rgba(37,99,235,0.15);
-        }
-        .filter-group input::placeholder {
-            color: #94a3b8;
-            font-style: italic;
-        }
-        /* Page navigation */
-        .page-nav {
-            display: flex;
-            gap: 0;
-            margin-bottom: 20px;
-            border-bottom: 2px solid #e2e8f0;
-            padding-bottom: 0;
-        }
-        .page-nav button {
-            padding: 12px 28px;
-            font-size: 15px;
-            font-weight: 600;
-            font-family: 'Segoe UI', Arial, sans-serif;
-            background: transparent;
-            border: none;
-            border-bottom: 3px solid transparent;
-            margin-bottom: -2px;
-            color: #64748b;
-            cursor: pointer;
-            transition: all 0.15s;
-            letter-spacing: 0.2px;
-        }
-        .page-nav button:hover {
-            color: #1e3a8a;
-            background: #f1f5f9;
-            border-radius: 6px 6px 0 0;
-        }
-        .page-nav button.active {
-            color: #1d4ed8;
-            border-bottom-color: #1d4ed8;
-            font-weight: 700;
-        }
-        .page-nav button:disabled {
-            opacity: 0.4;
-            cursor: not-allowed;
-        }
-        .page-content {
-            min-height: 300px;
-        }
-        .page {
-            display: none;
-        }
-        .page.active {
-            display: block;
-        }
-        /* Section titles */
-        .section-title {
-            font-size: 20px;
-            font-weight: 700;
-            color: #1e293b;
-            margin: 24px 0 10px 0;
-            font-family: 'Segoe UI', Arial, sans-serif;
-        }
-        .section-title:first-of-type {
-            margin-top: 0;
-        }
-        /* Tables */
-        .table-wrap {
-            max-height: 520px;
-            overflow: auto;
-            border: 1px solid #d0d7de;
-            border-radius: 6px;
-            margin-bottom: 16px;
-            background: #ffffff;
-        }
-        .table-wrap table {
-            border-collapse: collapse;
-            width: 100%;
-            font-size: 13px;
-            font-family: 'Segoe UI', Arial, sans-serif;
-            white-space: nowrap;
-        }
-        .table-wrap th {
-            border: 1px solid #9aa0a6;
-            padding: 5px 12px;
-            background: #eef1f5;
-            text-align: center;
-            font-weight: 600;
-            position: sticky;
-            top: 0;
-            z-index: 2;
-        }
-        .table-wrap td {
-            border: 1px solid #9aa0a6;
-            padding: 5px 12px;
-            text-align: center;
-        }
-        .table-wrap caption {
-            caption-side: top;
-            text-align: left;
-            padding: 8px 2px;
-            color: #555;
-            font-size: 12px;
-            font-style: italic;
-        }
-        /* Cell styles */
-        .fc-style {
-            color: #888;
-            font-style: italic;
-            background-color: #f3f3f3;
-        }
-        .red-style {
-            color: #9b1c1c;
-            background-color: #f8c9c9;
-            font-weight: bold;
-        }
-        .green-style {
-            color: #14532d;
-            background-color: #bbf7d0;
-            font-weight: bold;
-        }
-        .blue-style {
-            color: #1e40af;
-            background-color: #dbeafe;
-            font-weight: bold;
-        }
-        .total-row {
-            background-color: #f0f4ff;
-            font-weight: bold;
-        }
-        .thick-bottom {
-            border-bottom: 2px solid #444 !important;
-        }
-        .thick-top {
-            border-top: 2px solid #444 !important;
-        }
-        .thick-left {
-            border-left: 2px solid #444 !important;
-        }
-        /* Heatmap */
-        .heatmap-cell {
-            font-weight: bold;
-        }
-        /* Forecast summary */
-        .summary-box {
-            border: 1px solid #d0d7de;
-            border-left: 8px solid #2563eb;
-            background: #f6f8fa;
-            padding: 16px 24px;
-            margin: 0 0 20px 0;
-            font-family: 'Segoe UI', Arial, sans-serif;
-            border-radius: 4px;
-        }
-        .summary-box .big-title {
-            font-size: 24px;
-            font-weight: 700;
-            margin-bottom: 4px;
-        }
-        .summary-box .sub-title {
-            font-size: 15px;
-            color: #666;
-            margin-top: 4px;
-            margin-bottom: 12px;
-        }
-        .summary-row {
-            font-size: 20px;
-            line-height: 1.7;
-        }
-        .summary-row b {
-            font-weight: 700;
-        }
-        .warn-badge {
-            font-size: 14px;
-            color: #b45309;
-            background: #fef3c7;
-            padding: 6px 12px;
-            margin: 8px 0;
-            border-radius: 4px;
-            display: inline-block;
-        }
-        /* Chart */
-        .chart-container {
-            margin-top: 8px;
-        }
-        .chart-title {
-            text-align: center;
-            font-size: 18px;
-            line-height: 1.5;
-            color: #2a3f5f;
-            font-family: 'Segoe UI', Arial, sans-serif;
-            margin: 0 0 4px 0;
-        }
-        .chart-title b {
-            font-weight: 700;
-        }
-        /* Multi message */
-        .multi-msg {
-            border: 1px solid #d0d7de;
-            border-left: 8px solid #2563eb;
-            background: #f6f8fa;
-            padding: 16px 24px;
-            margin: 0 0 20px 0;
-            border-radius: 4px;
-        }
-        .multi-msg .big-title {
-            font-size: 24px;
-            font-weight: 700;
-            margin-bottom: 4px;
-        }
-        .multi-msg .sub-title {
-            font-size: 18px;
-            color: #444;
-        }
-        .multi-msg .hint {
-            font-size: 14px;
-            color: #888;
-            margin-top: 4px;
-        }
-        /* Empty message */
-        .empty-msg {
-            font-size: 16px;
-            color: #888;
-            padding: 20px 0;
-            text-align: center;
-        }
-        /* Loading */
-        .loading {
-            font-size: 16px;
-            color: #64748b;
-            padding: 40px 0;
-            text-align: center;
-            font-style: italic;
-        }
-        .error-box {
-            border: 1px solid #fca5a5;
-            background: #fef2f2;
-            color: #991b1b;
-            padding: 16px 20px;
-            border-radius: 6px;
-            margin: 20px 0;
-            font-size: 14px;
-            line-height: 1.6;
-        }
-        /* Responsive */
-        @media (max-width: 900px) {
-            .filter-bar {
-                flex-direction: column;
-            }
-            .filter-group {
-                min-width: 100%;
-            }
-            .filter-group input,
-            .filter-group select {
-                min-width: 100%;
-            }
-            .page-nav button {
-                padding: 10px 16px;
-                font-size: 13px;
-            }
-        }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fleet Forecast · Truck Lifecycle &amp; Margin</title>
+<script src="https://cdn.plot.ly/plotly-2.27.0.min.js" charset="utf-8"></script>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:'Segoe UI',Arial,sans-serif;background:#f6f8fa;padding:24px 32px 48px;color:#1e293b}
+  .app{max-width:1400px;margin:0 auto}
+  .hdr{background:#fff;border-radius:20px;padding:24px 28px 20px;border:1px solid #e2e8f0;
+       box-shadow:0 8px 20px rgba(0,0,0,.04);margin-bottom:24px}
+  .title{font-size:30px;font-weight:700;color:#0b2a4a;letter-spacing:-.02em}
+  .sub{font-size:15px;color:#5b6e8c;margin:4px 0 22px}
+  .filters{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;align-items:end}
+  .fcol{display:flex;flex-direction:column;gap:6px}
+  .flabel{font-size:13px;font-weight:600;color:#3a4d62;margin-left:2px}
+  .fcol input,.fcol select{width:100%;padding:10px 14px;border:1px solid #cfd9e6;border-radius:10px;
+       font-size:14px;background:#fff;font-family:inherit}
+  .fcol input:focus,.fcol select:focus{outline:none;border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.1)}
+  .nav{display:flex;gap:12px;margin-bottom:22px;flex-wrap:wrap}
+  .navbtn{background:#fff;border:1px solid #d0d7de;padding:12px 28px;border-radius:40px;font-weight:600;
+       font-size:15px;color:#2a3f5f;cursor:pointer;font-family:inherit;transition:.15s}
+  .navbtn:hover{background:#f0f4ff;border-color:#b0c4de}
+  .navbtn.active{background:#1d4ed8;border-color:#1d4ed8;color:#fff;box-shadow:0 4px 12px rgba(29,78,216,.25)}
+  .page{display:none}
+  .page.active{display:block}
+  .card{background:#fff;border-radius:18px;padding:22px 24px 20px;border:1px solid #e9edf2;
+       box-shadow:0 2px 10px rgba(0,0,0,.03);margin-bottom:28px;overflow:hidden}
+  .stitle{font-size:20px;font-weight:700;color:#0b2a4a;margin-bottom:14px;display:flex;align-items:center;gap:8px}
+  .stitle .pill{background:#eef2ff;border-radius:20px;padding:2px 12px;font-size:13px;font-weight:600;color:#1d4ed8}
+  .tw{max-height:520px;overflow:auto;border:1px solid #d0d7de;border-radius:12px;padding:2px 4px 4px}
+  .tw table{border-collapse:collapse;width:100%;font-size:13.5px;font-family:'Segoe UI',Arial,sans-serif}
+  .tw th{border:1px solid #9aa0a6;padding:7px 12px;background:#eef1f5;text-align:center;font-weight:600;
+       color:#1e2b3c;position:sticky;top:0;z-index:2}
+  .tw td{border:1px solid #9aa0a6;padding:7px 12px;text-align:center;background:#fff}
+  .tw caption{caption-side:top;text-align:left;padding:8px 4px 6px;color:#555;font-size:13px;line-height:1.5}
+  .sumbox{border-left:8px solid #2563eb;background:#f6f8fa;padding:16px 24px;border-radius:12px;margin-bottom:20px;line-height:1.7}
+  .sumbox .row{font-size:22px;line-height:1.7}
+  .sumbox .green{color:#1b6b2f}.sumbox .blue{color:#1d4ed8}.sumbox .red{color:#be123c}
+  .sumbox .muted{font-size:15px;color:#6b7a8f}
+  .nodata{font-size:16px;color:#888;padding:24px;text-align:center}
+  .chartbox{width:100%;height:650px}
+  .loading{padding:60px;text-align:center;font-size:18px;color:#5b6e8c}
+  @media(max-width:900px){body{padding:16px}.filters{grid-template-columns:1fr 1fr}}
+  @media(max-width:600px){.filters{grid-template-columns:1fr}}
+</style>
 </head>
 <body>
-    <div class="dashboard">
-        <!-- Title -->
-        <div class="page-title">Fleet Forecast Dashboard</div>
-        <div class="page-subtitle">
-            Truck lifecycle, margin analysis, and meter forecasting &mdash;
-            <span id="truckCount">—</span> machine(s) in fleet
-        </div>
+<div class="app">
 
-        <!-- Filter bar -->
-        <div class="filter-bar" id="filterBar">
-            <div class="filter-group">
-                <label for="filterCustomer">Customer Number</label>
-                <input type="text" id="filterCustomer" placeholder="Search customer…" autocomplete="off">
-                <select id="selectCustomer"><option value="">All</option></select>
-            </div>
-            <div class="filter-group">
-                <label for="filterSerial">Serial Number</label>
-                <input type="text" id="filterSerial" placeholder="Search serial…" autocomplete="off">
-                <select id="selectSerial"><option value="">All</option></select>
-            </div>
-            <div class="filter-group">
-                <label for="filterGroup">Machine Group</label>
-                <input type="text" id="filterGroup" placeholder="Search group…" autocomplete="off">
-                <select id="selectGroup"><option value="">All</option></select>
-            </div>
-            <div class="filter-group">
-                <label for="selectSort">Sort by</label>
-                <select id="selectSort">
-                    <option value="meet">Lines meet (earliest first)</option>
-                    <option value="meter">Meter reaches 15,000 (earliest first)</option>
-                    <option value="margin">Margin falls to 25% or below (earliest first)</option>
-                </select>
-            </div>
-        </div>
+  <!-- ====== CHANGE THIS URL ====== -->
+  <script>
+    const CSV_URL = "https://github.com/najmiishraffizhak-bit/sql__forecasting_1.2/blob/main/all_trucks_forecasting_sql_1.2.csv";
+  </script>
 
-        <!-- Page navigation -->
-        <div class="page-nav" id="pageNav">
-            <button data-page="lifecycle" class="active" onclick="showPage('lifecycle')">Truck Lifecycle</button>
-            <button data-page="margin" onclick="showPage('margin')">Margin</button>
-            <button data-page="forecast" onclick="showPage('forecast')">Forecast Summary</button>
-        </div>
-
-        <!-- Page content -->
-        <div class="page-content" id="pageContent">
-            <div class="page active" id="page-lifecycle">
-                <div id="lifecycleContent"><div class="loading">Loading data…</div></div>
-            </div>
-            <div class="page" id="page-margin">
-                <div id="marginContent"><div class="loading">Loading data…</div></div>
-            </div>
-            <div class="page" id="page-forecast">
-                <div id="forecastContent"><div class="loading">Loading data…</div></div>
-            </div>
-        </div>
+  <div class="hdr">
+    <div class="title">🚛 Fleet Forecast</div>
+    <div class="sub">Meter &amp; margin lifecycle · live forecast from your repo CSV</div>
+    <div class="filters">
+      <div class="fcol"><label class="flabel">Customer Number</label>
+        <input id="fCust" placeholder="Search customer…"><select id="sCust"><option value="all">All</option></select></div>
+      <div class="fcol"><label class="flabel">Serial Number</label>
+        <input id="fSer" placeholder="Search serial…"><select id="sSer"><option value="all">All</option></select></div>
+      <div class="fcol"><label class="flabel">Machine Group</label>
+        <input id="fGrp" placeholder="Search group…"><select id="sGrp"><option value="all">All</option></select></div>
+      <div class="fcol"><label class="flabel">Sort by</label>
+        <select id="sSort">
+          <option value="meet">Lines meet (earliest first)</option>
+          <option value="meter">Meter reaches 15,000 (earliest first)</option>
+          <option value="margin">Margin falls to 25% or below (earliest first)</option>
+        </select></div>
     </div>
-
-    <script>
-        // ============================================================
-        // CONFIGURATION — matches the Python script's SETTINGS block
-        // ============================================================
-        const CONFIG = {
-            METER_TARGET: 15000,
-            MARGIN_TARGET: 0.25,
-            HORIZON_YEARS: 15,
-            TABLE_YEARS: 20,
-            MIN_FORECAST_MONTHS: 6,
-            FULL_HISTORY_MONTHS: 60,
-            MARGIN_WINDOW: 12,
-            MARGIN_FIT_MONTHS: 12,
-            MARGIN_DAMPING: 0.95,
-            MARGIN_BAND: 0.1,
-            MARGIN_MIN_DECLINE: 0.002,
-            MARGIN_MAX_DECLINE: 0.010,
-            MARGIN_FLOOR: 0.0,
-            METER_OUTLIER: 2.0,
-            METER_CLEAN_WINDOW: 7,
-            LOG_METER: false,
-        };
-
-        // ============================================================
-        // DATA (filled by loadData)
-        // ============================================================
-        let META = [];
-        let RESULTS = {};
-        let INFO = {};
-        const LABELS = {};
-
-        // ============================================================
-        // HELPERS
-        // ============================================================
-        const LT = '<', GT = '>';
-        const EXTRA = LT + 'extra' + GT + LT + '/extra' + GT;
-        const BR = LT + 'br' + GT;
-
-        function tag(name, content = '', style = '') {
-            const s = style ? ` style="${style}"` : '';
-            return LT + name + s + GT + String(content) + LT + '/' + name + GT;
-        }
-
-        function fmtDate(d) {
-            if (!d) return '';
-            const dt = d instanceof Date ? d : new Date(d);
-            if (isNaN(dt)) return '';
-            return dt.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
-        }
-
-        function contractYear(date, start) {
-            if (!date || !start) return null;
-            return ((date.getFullYear() - start.getFullYear()) * 12 + date.getMonth() - start.getMonth()) / 12 + 1;
-        }
-
-        // ============================================================
-        // FILTER STATE
-        // ============================================================
-        const state = { customer: '', serial: '', group: '', sort: 'meet' };
-
-        // ============================================================
-        // SORTING
-        // ============================================================
-        const EARLIEST = new Date(1900, 0, 1);
-        const LATEST = new Date(2200, 0, 1);
-
-        function sortKeyFor(serial, mode) {
-            const r = RESULTS[serial], a = INFO[serial];
-            if (!r || r.empty || !r.forecast) {
-                return { group: 2, date: LATEST, serial };
-            }
-            let done, d;
-            if (mode === 'meter') { done = a.meterDone; d = a.meterHit; }
-            else if (mode === 'margin') { done = a.marginDone; d = a.marginHit; }
-            else { done = false; d = a.crossDate; }
-
-            if (done) return { group: 0, date: EARLIEST, serial };
-            if (!d) return { group: 1, date: LATEST, serial };
-            return { group: 0, date: d, serial };
-        }
-
-        function sortSerials(serials, mode) {
-            return [...serials].sort((a, b) => {
-                const ka = sortKeyFor(a, mode);
-                const kb = sortKeyFor(b, mode);
-                if (ka.group !== kb.group) return ka.group - kb.group;
-                if (ka.date.getTime() !== kb.date.getTime()) return ka.date.getTime() - kb.date.getTime();
-                return ka.serial.localeCompare(kb.serial);
-            });
-        }
-
-        // ============================================================
-        // FILTER OPTIONS
-        // ============================================================
-        function getFilteredMeta() {
-            return META.filter(m => {
-                if (state.customer && m.customer !== state.customer) return false;
-                if (state.serial && m.serial !== state.serial) return false;
-                if (state.group && m.group !== state.group) return false;
-                return true;
-            });
-        }
-
-        function getFilteredSerials() {
-            return getFilteredMeta().map(m => m.serial);
-        }
-
-        function updateDropdowns() {
-            const customers = [...new Set(META.map(m => m.customer))].filter(Boolean).sort();
-            const serials = [...new Set(META.map(m => m.serial))].filter(Boolean).sort();
-            const groups = [...new Set(META.map(m => m.group))].filter(Boolean).sort();
-
-            const fill = (sel, values, cur) => {
-                sel.innerHTML = '<option value="">All</option>' +
-                    values.map(v => `<option value="${v}">${v}</option>`).join('');
-                if (values.includes(cur)) sel.value = cur;
-            };
-            fill(document.getElementById('selectCustomer'), customers, state.customer);
-            fill(document.getElementById('selectSerial'), serials, state.serial);
-            fill(document.getElementById('selectGroup'), groups, state.group);
-        }
-
-        // ============================================================
-        // TABLE BUILDERS
-        // ============================================================
-
-        // ---------- TRUCK LIFECYCLE TABLE ----------
-        function buildLifecycleTable(serials) {
-            if (!serials.length) {
-                return '<div class="empty-msg">No machines match these filters.</div>';
-            }
-
-            const siteMap = {};
-            serials.forEach(s => {
-                const r = RESULTS[s];
-                const a = INFO[s];
-                if (!r || r.empty) return;
-                const site = LABELS[s].site;
-                const cust = LABELS[s].customer;
-                const group = LABELS[s].group;
-                const key = `${site}|${cust}|${group}`;
-                if (!siteMap[key]) siteMap[key] = { site, cust, group, meterYears: [], marginYears: [], n: 0 };
-                siteMap[key].n++;
-                if (a.meterYear !== null && a.meterYear <= CONFIG.TABLE_YEARS) siteMap[key].meterYears.push(a.meterYear);
-                if (a.marginYear !== null && a.marginYear <= CONFIG.TABLE_YEARS) siteMap[key].marginYears.push(a.marginYear);
-            });
-
-            const rows = Object.values(siteMap).map(v => ({
-                site: v.site, cust: v.cust, group: v.group, n: v.n,
-                meterAvg: v.meterYears.length ? v.meterYears.reduce((a, b) => a + b, 0) / v.meterYears.length : null,
-                marginAvg: v.marginYears.length ? v.marginYears.reduce((a, b) => a + b, 0) / v.marginYears.length : null,
-            }));
-
-            rows.sort((a, b) => {
-                if (a.site !== b.site) return a.site.localeCompare(b.site);
-                if (a.cust !== b.cust) return a.cust.localeCompare(b.cust);
-                return a.group.localeCompare(b.group);
-            });
-
-            const allMeterYears = [];
-            const allMarginYears = [];
-            serials.forEach(s => {
-                const a = INFO[s];
-                if (a && a.meterYear !== null && a.meterYear <= CONFIG.TABLE_YEARS) allMeterYears.push(a.meterYear);
-                if (a && a.marginYear !== null && a.marginYear <= CONFIG.TABLE_YEARS) allMarginYears.push(a.marginYear);
-            });
-            const totalMeter = allMeterYears.length ? allMeterYears.reduce((a, b) => a + b, 0) / allMeterYears.length : null;
-            const totalMargin = allMarginYears.length ? allMarginYears.reduce((a, b) => a + b, 0) / allMarginYears.length : null;
-
-            let html = '<div class="table-wrap"><table>';
-            html += `<caption>Truck lifecycle &mdash; average contract year at which a truck first reaches ${CONFIG.METER_TARGET.toLocaleString()} on the meter, and first falls to ${(CONFIG.MARGIN_TARGET * 100).toFixed(0)}% margin. Year 1 = each truck's first invoice month. Color indicates speed: Dark Red = reached early (faster), Light Red = reached late (slower). Averages use actual + forecast data; trucks that never reach a target within Year ${CONFIG.TABLE_YEARS} are excluded from that column's average (blank = no truck in this group ever reaches it).</caption>`;
-            html += '<thead><tr>';
-            html += '<th>Site Name</th><th>Customer Number</th><th>Machine Group</th><th>Trucks</th>';
-            html += `<th>${CONFIG.METER_TARGET.toLocaleString()}+</th><th>Margin</th>`;
-            html += '</tr></thead><tbody>';
-
-            rows.forEach(r => {
-                const meterCell = r.meterAvg !== null ? styleHeatmap(r.meterAvg) : '<span style="color:#aaa;">—</span>';
-                const marginCell = r.marginAvg !== null ? styleHeatmap(r.marginAvg) : '<span style="color:#aaa;">—</span>';
-                html += `<tr>
-                    <td>${r.site}</td>
-                    <td>${r.cust}</td>
-                    <td>${r.group}</td>
-                    <td>${r.n}</td>
-                    <td>${meterCell}</td>
-                    <td>${marginCell}</td>
-                </tr>`;
-            });
-
-            html += `<tr class="total-row">
-                <td>Total</td><td></td><td></td><td>${serials.length}</td>
-                <td>${totalMeter !== null ? styleHeatmap(totalMeter) : '<span style="color:#aaa;">—</span>'}</td>
-                <td>${totalMargin !== null ? styleHeatmap(totalMargin) : '<span style="color:#aaa;">—</span>'}</td>
-            </tr>`;
-
-            html += '</tbody></table></div>';
-            return html;
-        }
-
-        function styleHeatmap(val) {
-            if (val === null || val === undefined || isNaN(val)) return '<span style="color:#aaa;">—</span>';
-            const intensity = Math.max(0, Math.min(1, (val - 1) / Math.max(CONFIG.TABLE_YEARS - 1, 1)));
-            const r = 255;
-            const g = Math.round(50 + (230 - 50) * intensity);
-            const b = Math.round(50 + (230 - 50) * intensity);
-            const textColor = intensity < 0.4 ? '#ffffff' : '#333333';
-            return `<span class="heatmap-cell" style="background-color:rgb(${r},${g},${b}); color:${textColor}; padding:2px 8px; border-radius:3px; display:inline-block; min-width:60px;">Year ${val.toFixed(1)}</span>`;
-        }
-
-        // ---------- MARGIN TABLE ----------
-        function buildMarginTable(serials, mode) {
-            if (!serials.length) {
-                return '<div class="empty-msg">No machines match these filters.</div>';
-            }
-            const sorted = sortSerials(serials, mode || 'margin');
-            const years = Array.from({ length: CONFIG.TABLE_YEARS }, (_, i) => i + 1);
-
-            let html = '<div class="table-wrap"><table>';
-            html += `<caption>Sorted by: ${mode === 'meter' ? `Meter reaches ${CONFIG.METER_TARGET.toLocaleString()} (earliest first)` : `Margin falls to ${(CONFIG.MARGIN_TARGET * 100).toFixed(0)}% or below (earliest first)`}. Green = year the lines meet | Red = meter at/above ${CONFIG.METER_TARGET.toLocaleString()} or margin at/below ${(CONFIG.MARGIN_TARGET * 100).toFixed(0)}% | Grey italics = forecast | Blank = not enough history to forecast. Year 1 starts at each machine's first invoice month.</caption>`;
-            html += '<thead><tr>';
-            html += '<th>Site Name</th><th>Customer Number</th><th>Serial Number</th><th>Machine Group</th><th>Metric</th>';
-            years.forEach(y => { html += `<th>Year ${y}</th>`; });
-            html += '</tr></thead><tbody>';
-
-            sorted.forEach(s => {
-                const r = RESULTS[s], a = INFO[s];
-                if (!r || r.empty) return;
-                const start = r.months[0];
-                const lastAct = r.lastMonth;
-
-                // Meter row
-                html += '<tr>';
-                html += `<td>${LABELS[s].site}</td><td>${LABELS[s].customer}</td><td>${s}</td><td>${LABELS[s].group}</td><td>Meter reading</td>`;
-                years.forEach(y => {
-                    const yearEnd = new Date(start.getFullYear(), start.getMonth() + 12 * y - 1, 1);
-                    const isForecast = yearEnd > lastAct;
-                    let val = null;
-                    if (yearEnd <= lastAct) {
-                        const idx = r.months.findIndex(m => m.getTime() === yearEnd.getTime());
-                        if (idx >= 0) val = r.meter[idx];
-                    } else {
-                        const idx = r.future.findIndex(m => m.getTime() === yearEnd.getTime());
-                        if (idx >= 0) val = r.fMeter[idx];
-                    }
-                    const isRed = val !== null && val >= CONFIG.METER_TARGET;
-                    const isGreen = a.crossYear === y;
-                    let cls = '';
-                    if (isForecast) cls += 'fc-style ';
-                    if (isRed) cls += 'red-style ';
-                    if (isGreen) cls += 'green-style ';
-                    const disp = val !== null ? Math.round(val).toLocaleString() : '';
-                    html += `<td class="${cls.trim()}">${disp}</td>`;
-                });
-                html += '</tr>';
-
-                // Margin row
-                html += '<tr>';
-                html += `<td>${LABELS[s].site}</td><td>${LABELS[s].customer}</td><td>${s}</td><td>${LABELS[s].group}</td><td>Margin</td>`;
-                years.forEach(y => {
-                    const yearEnd = new Date(start.getFullYear(), start.getMonth() + 12 * y - 1, 1);
-                    const isForecast = yearEnd > lastAct;
-                    let val = null;
-                    if (yearEnd <= lastAct) {
-                        const idx = r.months.findIndex(m => m.getTime() === yearEnd.getTime());
-                        if (idx >= 0) val = r.margin[idx];
-                    } else {
-                        const idx = r.future.findIndex(m => m.getTime() === yearEnd.getTime());
-                        if (idx >= 0) val = r.fMargin[idx];
-                    }
-                    const isRed = val !== null && val <= CONFIG.MARGIN_TARGET;
-                    const isGreen = a.crossYear === y;
-                    let cls = '';
-                    if (isForecast) cls += 'fc-style ';
-                    if (isRed) cls += 'red-style ';
-                    if (isGreen) cls += 'green-style ';
-                    const disp = val !== null ? (val * 100).toFixed(1) + '%' : '';
-                    html += `<td class="${cls.trim()}">${disp}</td>`;
-                });
-                html += '</tr>';
-            });
-
-            html += '</tbody></table></div>';
-            return html;
-        }
-
-        // ---------- FORECAST SUMMARY ----------
-        function buildForecastSummary(serial) {
-            const r = RESULTS[serial], a = INFO[serial];
-            if (!r || r.empty) {
-                return `<div class="summary-box">
-                    <div class="big-title">Forecast summary</div>
-                    <div class="sub-title">Serial ${serial} | ${LABELS[serial]?.customer || ''} | ${LABELS[serial]?.group || ''} | ${LABELS[serial]?.site || ''}</div>
-                    <div class="summary-row" style="color:#b45309;">No invoices of the included types — nothing to forecast.</div>
-                </div>`;
-            }
-
-            const start = r.months[0];
-            const cust = LABELS[serial].customer;
-            const grp = LABELS[serial].group;
-            const site = LABELS[serial].site;
-
-            const when = (date, done, noneText) => {
-                if (done) return 'already reached (actual data)';
-                return noneText === undefined ? 'not within the forecast horizon' : (date ? `${fmtDate(date)} (Year ${Math.round(contractYear(date, start))})` : noneText);
-            };
-
-            const crossIdx = a.crossDate ? Math.min(
-                a.fullMeter.length - 1,
-                Math.max(0, Math.round((a.crossDate - start) / (1000 * 60 * 60 * 24 * 30.44)))
-            ) : -1;
-            const meet = a.crossDate
-                ? `${fmtDate(a.crossDate)} (Year ${a.crossYear}) — meter ~ ${a.fullMeter[crossIdx]?.toLocaleString() ?? '?'}, margin ~ ${(a.fullMargin[crossIdx] * 100)?.toFixed(0) ?? '?'}%`
-                : 'not within the forecast horizon';
-
-            let html = `<div class="summary-box">
-                <div class="big-title">Forecast summary</div>
-                <div class="sub-title">Serial ${serial} | ${cust} | ${grp} | ${site}</div>`;
-
-            if (r.short && r.forecast) {
-                html += `<div class="warn-badge">Only ${r.nMonths} months of history — the forecast is indicative only.</div>`;
-            }
-
-            if (!r.forecast) {
-                html += `<div class="summary-row" style="color:#b45309;">Not enough history to forecast: only ${r.nMonths} months of data (needs at least ${CONFIG.MIN_FORECAST_MONTHS}).</div>`;
-                html += '</div>';
-                return html;
-            }
-
-            html += `<div class="summary-row"><b>Lines meet: </b>${meet}</div>`;
-            html += `<div class="summary-row" style="color:#1d4ed8;"><b>Meter hits ${CONFIG.METER_TARGET.toLocaleString()}: </b>${when(a.meterHit, a.meterDone)}</div>`;
-            html += `<div class="summary-row" style="color:#be123c;"><b>Margin hits ${(CONFIG.MARGIN_TARGET * 100).toFixed(0)}%: </b>${when(a.marginHit, a.marginDone)}</div>`;
-            html += '</div>';
-            return html;
-        }
-
-        // ---------- CHART ----------
-        function buildChart(serial) {
-            const r = RESULTS[serial], a = INFO[serial];
-            if (!r || r.empty) {
-                return '<div class="empty-msg">No chart — this machine has no data to plot.</div>';
-            }
-
-            const fullMeter = a.fullMeter || [];
-            const fullMargin = a.fullMargin || [];
-
-            const allDates = [...r.months, ...r.future];
-            const horizonMonths = CONFIG.HORIZON_YEARS * 12;
-            const nActual = r.months.length;
-            const nTotal = nActual + Math.min(r.future.length, horizonMonths);
-
-            const dates = allDates.slice(0, nTotal);
-            const meterVals = [...r.meter, ...r.fMeter.slice(0, nTotal - nActual)];
-            const marginVals = [...r.margin, ...r.fMargin.slice(0, nTotal - nActual)];
-
-            const minM = Math.min(...meterVals), maxM = Math.max(...meterVals);
-            const minG = Math.min(...marginVals), maxG = Math.max(...marginVals);
-            const scaleM = v => maxM !== minM ? ((v - minM) / (maxM - minM)) * 100 : 50;
-            const scaleG = v => maxG !== minG ? ((v - minG) / (maxG - minG)) * 100 : 50;
-
-            const meterScaled = meterVals.map(scaleM);
-            const marginScaled = marginVals.map(scaleG);
-
-            const actualDates = dates.slice(0, nActual);
-            const forecastDates = dates.slice(nActual);
-            const meterActualScaled = meterScaled.slice(0, nActual);
-            const meterForecastScaled = meterScaled.slice(nActual);
-            const marginActualScaled = marginScaled.slice(0, nActual);
-            const marginForecastScaled = marginScaled.slice(nActual);
-
-            const traces = [];
-
-            traces.push({
-                x: actualDates,
-                y: meterActualScaled,
-                name: 'Meter (actual)',
-                mode: 'lines',
-                line: { color: 'royalblue', width: 3 },
-                customdata: meterVals.slice(0, nActual),
-                hovertemplate: 'Meter (actual): %{customdata:,.0f}<extra></extra>',
-            });
-            if (meterForecastScaled.length) {
-                traces.push({
-                    x: [actualDates[actualDates.length - 1], ...forecastDates],
-                    y: [meterActualScaled[meterActualScaled.length - 1], ...meterForecastScaled],
-                    name: 'Meter (forecast)',
-                    mode: 'lines',
-                    line: { color: 'royalblue', width: 3, dash: 'dot' },
-                    customdata: [meterVals[nActual - 1], ...meterVals.slice(nActual, nTotal)],
-                    hovertemplate: 'Meter (forecast): %{customdata:,.0f}<extra></extra>',
-                });
-            }
-            traces.push({
-                x: actualDates,
-                y: marginActualScaled,
-                name: 'Margin % (actual)',
-                mode: 'lines',
-                line: { color: 'crimson', width: 3 },
-                customdata: marginVals.slice(0, nActual),
-                hovertemplate: 'Margin % (actual): %{customdata:.1%}<extra></extra>',
-            });
-            if (marginForecastScaled.length) {
-                traces.push({
-                    x: [actualDates[actualDates.length - 1], ...forecastDates],
-                    y: [marginActualScaled[marginActualScaled.length - 1], ...marginForecastScaled],
-                    name: 'Margin % (forecast)',
-                    mode: 'lines',
-                    line: { color: 'crimson', width: 3, dash: 'dot' },
-                    customdata: [marginVals[nActual - 1], ...marginVals.slice(nActual, nTotal)],
-                    hovertemplate: 'Margin % (forecast): %{customdata:.1%}<extra></extra>',
-                });
-            }
-
-            if (a.crossDate) {
-                const crossIdx = dates.findIndex(d => d >= a.crossDate);
-                if (crossIdx >= 0) {
-                    traces.push({
-                        x: [a.crossDate],
-                        y: [meterScaled[crossIdx]],
-                        mode: 'markers+text',
-                        marker: { size: 14, color: 'black', symbol: 'x' },
-                        text: [`Lines meet${BR}${fmtDate(a.crossDate)}`],
-                        textposition: 'top center',
-                        showlegend: false,
-                        hoverinfo: 'skip',
-                    });
-                }
-            }
-
-            const yMeterTarget = scaleM(CONFIG.METER_TARGET);
-            const yMarginTarget = scaleG(CONFIG.MARGIN_TARGET);
-
-            const shapes = [];
-            if (r.forecast) {
-                shapes.push({
-                    type: 'line', x0: dates[0], x1: dates[dates.length - 1],
-                    y0: yMeterTarget, y1: yMeterTarget,
-                    line: { color: 'royalblue', width: 1, dash: 'dash' }, opacity: 0.5,
-                });
-                shapes.push({
-                    type: 'line', x0: dates[0], x1: dates[dates.length - 1],
-                    y0: yMarginTarget, y1: yMarginTarget,
-                    line: { color: 'crimson', width: 1, dash: 'dash' }, opacity: 0.5,
-                });
-            }
-
-            if (a.meterHit) {
-                traces.push({
-                    x: [a.meterHit], y: [yMeterTarget],
-                    mode: 'markers+text',
-                    marker: { size: 11, color: 'royalblue', symbol: 'diamond' },
-                    text: [`Meter hits ${CONFIG.METER_TARGET.toLocaleString()}${BR}${fmtDate(a.meterHit)}`],
-                    textposition: 'top right',
-                    showlegend: false, hoverinfo: 'skip',
-                });
-            }
-            if (a.marginHit) {
-                traces.push({
-                    x: [a.marginHit], y: [yMarginTarget],
-                    mode: 'markers+text',
-                    marker: { size: 11, color: 'crimson', symbol: 'diamond' },
-                    text: [`Margin hits ${(CONFIG.MARGIN_TARGET * 100).toFixed(0)}%${BR}${fmtDate(a.marginHit)}`],
-                    textposition: 'top right',
-                    showlegend: false, hoverinfo: 'skip',
-                });
-            }
-
-            const when = (date, done) => {
-                if (done) return 'already reached';
-                return date ? `${fmtDate(date)}` : 'not within forecast';
-            };
-            const meterVal = when(a.meterHit, a.meterDone);
-            const marginVal = when(a.marginHit, a.marginDone);
-            const meetVal = a.crossDate ? fmtDate(a.crossDate) : 'not within forecast';
-
-            const titleHtml = `<b>Machine ${serial}</b> is expected to:<br>
-                <span style="color:#1d4ed8"><b>Meter hit ${CONFIG.METER_TARGET.toLocaleString()}: ${meterVal}</b></span>
-                &nbsp;&nbsp;|&nbsp;&nbsp;
-                <span style="color:#be123c"><b>Margin fall to ${(CONFIG.MARGIN_TARGET * 100).toFixed(0)}%: ${marginVal}</b></span><br>
-                <span style="color:#15803d"><b>Lines meet: ${meetVal}</b></span>`;
-
-            const chartId = 'chart-' + serial.replace(/[^a-zA-Z0-9_-]/g, '_');
-
-            // Schedule the Plotly render after the container is injected
-            const renderScript = `
-                (function(){
-                    const el = document.getElementById('${chartId}');
-                    if (!el) return;
-                    const traceData = ${JSON.stringify(traces)};
-                    const layout = {
-                        autosize: true,
-                        height: 600,
-                        hovermode: 'x unified',
-                        template: 'plotly_white',
-                        margin: { t: 40, b: 130, l: 50, r: 60 },
-                        legend: {
-                            orientation: 'h', yanchor: 'top', y: -0.12,
-                            xanchor: 'center', x: 0.5,
-                            itemclick: false, itemdoubleclick: false,
-                        },
-                        shapes: ${JSON.stringify(shapes)},
-                        xaxis: {
-                            title: 'Date',
-                            showline: true, linewidth: 2, linecolor: '#444', mirror: true,
-                            showgrid: false, automargin: true,
-                        },
-                        yaxis: {
-                            showticklabels: false, showline: true, showgrid: false,
-                            linewidth: 2, linecolor: '#444', mirror: true,
-                            range: [-8, 115],
-                        },
-                    };
-                    Plotly.newPlot(el, traceData, layout, { displaylogo: false, responsive: true });
-                })();
-            `;
-
-            return `<div class="chart-title">${titleHtml}</div>
-                <div id="${chartId}" class="chart-container"></div>
-                <script>${renderScript}<\/script>`;
-        }
-
-        // ---------- FLEET SUMMARY ----------
-        function buildFleetSummary(serials) {
-            if (!serials.length) return '';
-
-            const years = Array.from({ length: CONFIG.TABLE_YEARS }, (_, i) => i + 1);
-            const customerMap = {};
-
-            serials.forEach(s => {
-                const a = INFO[s];
-                const cust = LABELS[s].customer;
-                if (!customerMap[cust]) customerMap[cust] = { meterYears: {}, marginYears: {}, n: 0 };
-                customerMap[cust].n++;
-                if (a && a.meterYear !== null && a.meterYear <= CONFIG.TABLE_YEARS) {
-                    customerMap[cust].meterYears[a.meterYear] = (customerMap[cust].meterYears[a.meterYear] || 0) + 1;
-                }
-                if (a && a.marginYear !== null && a.marginYear <= CONFIG.TABLE_YEARS) {
-                    customerMap[cust].marginYears[a.marginYear] = (customerMap[cust].marginYears[a.marginYear] || 0) + 1;
-                }
-            });
-
-            let html = '<div class="table-wrap"><table>';
-            html += `<caption>Number of serial numbers reaching each target in each year (Year 1 = each machine's first invoice month; actual + forecast). 'Serial Numbers' = trucks for that customer. Machines that never reach a target within Year ${CONFIG.TABLE_YEARS} are not counted. Machines that cannot be forecast count only if actual data already reached the target.</caption>`;
-            html += '<thead><tr><th>Customer Number</th><th>Serial Numbers</th><th>Metric</th>';
-            years.forEach(y => { html += `<th>Year ${y}</th>`; });
-            html += '<th>Total</th></tr></thead><tbody>';
-
-            const customers = Object.keys(customerMap).sort();
-
-            customers.forEach(c => {
-                const m = customerMap[c];
-                html += `<tr><td rowspan="2">${c}</td><td rowspan="2">${m.n}</td><td>Meter reaches ${CONFIG.METER_TARGET.toLocaleString()}</td>`;
-                let totalM = 0;
-                years.forEach(y => {
-                    const v = m.meterYears[y] || 0;
-                    totalM += v;
-                    const cls = v > 0 ? 'blue-style' : '';
-                    html += `<td class="${cls}">${v > 0 ? v.toLocaleString() : '0'}</td>`;
-                });
-                html += `<td style="font-weight:bold;">${totalM.toLocaleString()}</td></tr>`;
-
-                html += `<tr><td>Margin falls to ${(CONFIG.MARGIN_TARGET * 100).toFixed(0)}%</td>`;
-                let totalG = 0;
-                years.forEach(y => {
-                    const v = m.marginYears[y] || 0;
-                    totalG += v;
-                    const cls = v > 0 ? 'red-style' : '';
-                    html += `<td class="${cls}">${v > 0 ? v.toLocaleString() : '0'}</td>`;
-                });
-                html += `<td style="font-weight:bold;">${totalG.toLocaleString()}</td></tr>`;
-            });
-
-            const totalMeter = {};
-            const totalMargin = {};
-            let totalTrucks = 0;
-            serials.forEach(s => {
-                const a = INFO[s];
-                totalTrucks++;
-                if (a && a.meterYear !== null && a.meterYear <= CONFIG.TABLE_YEARS) {
-                    totalMeter[a.meterYear] = (totalMeter[a.meterYear] || 0) + 1;
-                }
-                if (a && a.marginYear !== null && a.marginYear <= CONFIG.TABLE_YEARS) {
-                    totalMargin[a.marginYear] = (totalMargin[a.marginYear] || 0) + 1;
-                }
-            });
-
-            html += `<tr class="total-row"><td rowspan="2">Total</td><td rowspan="2">${totalTrucks}</td><td>Meter reaches ${CONFIG.METER_TARGET.toLocaleString()}</td>`;
-            let sumM = 0;
-            years.forEach(y => {
-                const v = totalMeter[y] || 0;
-                sumM += v;
-                html += `<td>${v > 0 ? v.toLocaleString() : '0'}</td>`;
-            });
-            html += `<td>${sumM.toLocaleString()}</td></tr>`;
-
-            html += `<tr class="total-row"><td>Margin falls to ${(CONFIG.MARGIN_TARGET * 100).toFixed(0)}%</td>`;
-            let sumG = 0;
-            years.forEach(y => {
-                const v = totalMargin[y] || 0;
-                sumG += v;
-                html += `<td>${v > 0 ? v.toLocaleString() : '0'}</td>`;
-            });
-            html += `<td>${sumG.toLocaleString()}</td></tr>`;
-
-            html += '</tbody></table></div>';
-            return html;
-        }
-
-        // ============================================================
-        // RENDER FUNCTIONS
-        // ============================================================
-        function renderLifecycle() {
-            const serials = getFilteredSerials();
-            const el = document.getElementById('lifecycleContent');
-            el.innerHTML = '<div class="section-title">Truck Lifecycle</div>' + buildLifecycleTable(serials);
-        }
-
-        function renderMargin() {
-            const serials = getFilteredSerials();
-            const mode = state.sort === 'meter' ? 'meter' : 'margin';
-            const el = document.getElementById('marginContent');
-            let html = '<div class="section-title">Margin</div>';
-            html += buildMarginTable(serials, mode);
-            html += '<div class="section-title" style="margin-top:24px;">Fleet Summary</div>';
-            html += buildFleetSummary(serials);
-            el.innerHTML = html;
-        }
-
-        function renderForecast() {
-            const serials = getFilteredSerials();
-            const el = document.getElementById('forecastContent');
-
-            if (!serials.length) {
-                el.innerHTML = '<div class="empty-msg">No machines match these filters.</div>';
-                return;
-            }
-
-            if (state.serial && serials.length === 1) {
-                const s = serials[0];
-                let html = buildForecastSummary(s);
-                html += '<div class="section-title">Meter and Margin Overview</div>';
-                html += buildMarginTable([s], 'meet');
-                html += '<div class="section-title">Chart</div>';
-                html += buildChart(s);
-                el.innerHTML = html;
-            } else {
-                let html = `<div class="multi-msg">
-                    <div class="big-title">Forecast summary</div>
-                    <div class="sub-title">(only show 1 machine at a time)</div>
-                    <div class="hint">Select a Serial Number in the filter above to see its summary and chart.</div>
-                </div>`;
-                const sorted = sortSerials(serials, state.sort);
-                const top = sorted.slice(0, 20);
-                html += buildMarginTable(top, state.sort);
-                el.innerHTML = html;
-            }
-        }
-
-        function renderAll() {
-            renderLifecycle();
-            renderMargin();
-            renderForecast();
-        }
-
-        // ============================================================
-        // PAGE NAVIGATION
-        // ============================================================
-        function showPage(page) {
-            document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
-            document.querySelectorAll('.page-nav button').forEach(b => b.classList.remove('active'));
-            document.getElementById('page-' + page).classList.add('active');
-            document.querySelector(`.page-nav button[data-page="${page}"]`).classList.add('active');
-        }
-
-        // ============================================================
-        // FILTER HANDLERS
-        // ============================================================
-        function onFilterChange() {
-            state.customer = document.getElementById('selectCustomer').value || '';
-            state.serial = document.getElementById('selectSerial').value || '';
-            state.group = document.getElementById('selectGroup').value || '';
-            state.sort = document.getElementById('selectSort').value || 'meet';
-            updateDropdowns();
-            renderAll();
-        }
-
-        function onSearchInput() {
-            const txtC = document.getElementById('filterCustomer').value.trim().toLowerCase();
-            const txtS = document.getElementById('filterSerial').value.trim().toLowerCase();
-            const txtG = document.getElementById('filterGroup').value.trim().toLowerCase();
-
-            const selC = document.getElementById('selectCustomer');
-            const selS = document.getElementById('selectSerial');
-            const selG = document.getElementById('selectGroup');
-
-            if (!txtC) selC.value = '';
-            if (!txtS) selS.value = '';
-            if (!txtG) selG.value = '';
-
-            [...selC.options].forEach(o => { if (o.value && o.value.toLowerCase() === txtC) selC.value = o.value; });
-            [...selS.options].forEach(o => { if (o.value && o.value.toLowerCase() === txtS) selS.value = o.value; });
-            [...selG.options].forEach(o => { if (o.value && o.value.toLowerCase() === txtG) selG.value = o.value; });
-
-            onFilterChange();
-        }
-
-        // ============================================================
-        // DATA LOADING
-        // Expects dashboard_data.json with this shape:
-        // {
-        //   "meta":    [ {serial, customer, group, site}, ... ],
-        //   "results": { "<serial>": { months[], meter[], margin[], f_meter[], f_margin[],
-        //                              n_months, short, forecast, empty, reason }, ... },
-        //   "info":    { "<serial>": { meter_hit, margin_hit, cross_date, cross_year,
-        //                              meter_done, margin_done, full_meter[], full_margin[] }, ... }
-        // }
-        // ============================================================
-        async function loadData() {
-            let payload;
-            try {
-                const resp = await fetch('dashboard_data.json', { cache: 'no-store' });
-                if (!resp.ok) throw new Error(`HTTP ${resp.status} — ${resp.statusText}`);
-                payload = await resp.json();
-            } catch (err) {
-                showError(
-                    'Could not load <code>dashboard_data.json</code>. ' +
-                    'Generate it with the Python export snippet, then serve this page from the same folder ' +
-                    '(e.g. <code>python -m http.server</code>) so the browser can fetch it.<br><br>' +
-                    '<b>Error:</b> ' + (err && err.message ? err.message : String(err))
-                );
-                return false;
-            }
-
-            if (!payload || !payload.meta || !payload.results || !payload.info) {
-                showError('dashboard_data.json is missing one of the required keys: <code>meta</code>, <code>results</code>, <code>info</code>.');
-                return false;
-            }
-
-            META = payload.meta.map(m => ({
-                serial: m.serial,
-                customer: m.customer,
-                group: m.group,
-                site: m.site,
-            }));
-
-            // Reset label map
-            Object.keys(LABELS).forEach(k => delete LABELS[k]);
-            META.forEach(m => { LABELS[m.serial] = { customer: m.customer, group: m.group, site: m.site }; });
-
-            RESULTS = {};
-            INFO = {};
-
-            const toDate = s => s ? new Date(s) : null;
-
-            META.forEach(m => {
-                const s = m.serial;
-                const r = payload.results[s];
-                const a = payload.info[s];
-                if (!r) return;
-
-                const months = (r.months || []).map(toDate);
-                const lastMonth = months.length ? months[months.length - 1] : null;
-
-                // Build the future date index from the forecast array length
-                const future = (r.f_meter || []).map((_, i) => {
-                    if (!lastMonth) return null;
-                    return new Date(lastMonth.getFullYear(), lastMonth.getMonth() + i + 1, 1);
-                });
-
-                RESULTS[s] = {
-                    months,
-                    meter: r.meter || [],
-                    margin: r.margin || [],
-                    fMeter: r.f_meter || [],
-                    fMargin: r.f_margin || [],
-                    future,
-                    nMonths: r.n_months || months.length,
-                    short: !!r.short,
-                    forecast: !!r.forecast,
-                    empty: !!r.empty,
-                    reason: r.reason || '',
-                    lastMonth,
-                };
-
-                const meterHit = a.meter_hit ? toDate(a.meter_hit) : null;
-                const marginHit = a.margin_hit ? toDate(a.margin_hit) : null;
-                const crossDate = a.cross_date ? toDate(a.cross_date) : null;
-
-                INFO[s] = {
-                    fullMeter: a.full_meter || [],
-                    fullMargin: a.full_margin || [],
-                    meterHit,
-                    marginHit,
-                    crossDate,
-                    crossYear: a.cross_year !== undefined ? a.cross_year : null,
-                    meterYear: meterHit && months.length ? Math.round(contractYear(meterHit, months[0])) : null,
-                    marginYear: marginHit && months.length ? Math.round(contractYear(marginHit, months[0])) : null,
-                    meterDone: !!a.meter_done,
-                    marginDone: !!a.margin_done,
-                    months: RESULTS[s].months,
-                    meter: RESULTS[s].meter,
-                    margin: RESULTS[s].margin,
-                    fMeter: RESULTS[s].fMeter,
-                    fMargin: RESULTS[s].fMargin,
-                    future: RESULTS[s].future,
-                    lastMonth,
-                    forecast: RESULTS[s].forecast,
-                    short: RESULTS[s].short,
-                    empty: RESULTS[s].empty,
-                };
-            });
-
-            document.getElementById('truckCount').textContent = META.length;
-            return true;
-        }
-
-        function showError(msg) {
-            const html = '<div class="error-box">' + msg + '</div>';
-            ['lifecycleContent', 'marginContent', 'forecastContent'].forEach(id => {
-                const el = document.getElementById(id);
-                if (el) el.innerHTML = html;
-            });
-        }
-
-        // ============================================================
-        // INIT
-        // ============================================================
-        async function init() {
-            const ok = await loadData();
-            if (!ok) return;
-
-            updateDropdowns();
-            document.getElementById('selectSort').value = 'meet';
-
-            document.getElementById('selectCustomer').addEventListener('change', onFilterChange);
-            document.getElementById('selectSerial').addEventListener('change', onFilterChange);
-            document.getElementById('selectGroup').addEventListener('change', onFilterChange);
-            document.getElementById('selectSort').addEventListener('change', onFilterChange);
-
-            document.getElementById('filterCustomer').addEventListener('input', onSearchInput);
-            document.getElementById('filterSerial').addEventListener('input', onSearchInput);
-            document.getElementById('filterGroup').addEventListener('input', onSearchInput);
-
-            renderAll();
-        }
-
-        init();
-    </script>
+  </div>
+
+  <div class="nav">
+    <button class="navbtn active" data-page="lifecycle">🚛 Truck Lifecycle</button>
+    <button class="navbtn" data-page="margin">📉 Margin Analysis</button>
+    <button class="navbtn" data-page="forecast">📈 Forecast Summary</button>
+  </div>
+
+  <div id="page-lifecycle" class="page active">
+    <div class="card">
+      <div class="stitle">Truck lifecycle <span class="pill">average contract year to target</span></div>
+      <div id="lifecycleWrap" class="tw"><div class="loading">Loading &amp; forecasting…</div></div>
+    </div>
+  </div>
+
+  <div id="page-margin" class="page">
+    <div class="card">
+      <div class="stitle">Margin analysis <span class="pill">sorted by 25% threshold</span></div>
+      <div id="marginWrap" class="tw"><div class="loading">Loading…</div></div>
+    </div>
+  </div>
+
+  <div id="page-forecast" class="page">
+    <div class="card">
+      <div class="stitle">Forecast summary <span class="pill">top filtered machine</span></div>
+      <div id="summaryBox"><div class="loading">Loading…</div></div>
+    </div>
+    <div class="card">
+      <div class="stitle">Meter &amp; margin · year-end table</div>
+      <div id="forecastWrap" class="tw"><div class="loading">Loading…</div></div>
+    </div>
+    <div class="card">
+      <div class="stitle">Scaled chart · meter vs margin</div>
+      <div id="chartBox" class="chartbox"></div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+/* =========================================================================
+   CONFIG — mirrors your Python SETTINGS block
+   ========================================================================= */
+const CFG = {
+  TYPES_INCLUDED: ["AGREEMENT","EXTERNAL","INTERNAL"],
+  LOG_METER: false,
+  MARGIN_WINDOW: 12,
+  METER_TARGET: 15000,
+  MARGIN_TARGET: 0.25,
+  HORIZON_YEARS: 15,
+  TABLE_YEARS: 20,
+  MIN_FORECAST_MONTHS: 6,
+  FULL_HISTORY_MONTHS: 60,
+  MARGIN_FIT_MONTHS: 12,
+  MARGIN_DAMPING: 0.95,
+  MARGIN_MIN_DECLINE: 0.002,
+  MARGIN_MAX_DECLINE: 0.010,
+  MARGIN_FLOOR: 0.0,
+  METER_OUTLIER: 2.0,
+  METER_CLEAN_WINDOW: 7
+};
+
+/* =========================================================================
+   MINI MATH HELPERS
+   ========================================================================= */
+const isNum = v => typeof v === "number" && isFinite(v);
+const median = a => {
+  if (!a.length) return NaN;
+  const s = a.slice().sort((x,y)=>x-y), m = Math.floor(s.length/2);
+  return s.length % 2 ? s[m] : (s[m-1]+s[m])/2;
+};
+function monthKey(d){ return d.getFullYear()*12 + d.getMonth(); }
+function monthStart(d){ return new Date(d.getFullYear(), d.getMonth(), 1); }
+function addMonths(d,n){ return new Date(d.getFullYear(), d.getMonth()+n, 1); }
+function fmtMonth(d){
+  if (!(d instanceof Date) || isNaN(d)) return "—";
+  return d.toLocaleString("en-GB",{month:"short",year:"numeric"});
+}
+
+/* =========================================================================
+   CSV PARSER (header=None semantics, utf-8-sig, NULL→NaN)
+   ========================================================================= */
+const COLS = ["Customer Number","Site Name","Serial Number","Machine Group","Meter Reading","Invoice Date",
+              "Delivery Date","Description","Total Revenue","Total Cost","Total Profit","Margin","Type"];
+
+function parseCSV(text){
+  // strip BOM
+  if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+  const rows = [];
+  let row = [], field = "", inQ = false;
+  for (let i=0;i<text.length;i++){
+    const ch = text[i];
+    if (inQ){
+      if (ch === '"'){
+        if (text[i+1] === '"'){ field+='"'; i++; }
+        else inQ = false;
+      } else field += ch;
+    } else {
+      if (ch === '"') inQ = true;
+      else if (ch === ","){ row.push(field); field=""; }
+      else if (ch === "\n"){ row.push(field); field=""; rows.push(row); row=[]; }
+      else if (ch === "\r"){ /* skip */ }
+      else field += ch;
+    }
+  }
+  if (field.length || row.length){ row.push(field); rows.push(row); }
+
+  // skip header if first cell is "Customer Number"
+  if (rows.length && String(rows[0][0]).trim() === "Customer Number") rows.shift();
+
+  const out = [];
+  for (const r of rows){
+    if (r.length === 0 || (r.length === 1 && r[0] === "")) continue;
+    const o = {};
+    for (let i=0;i<COLS.length;i++){
+      let v = r[i];
+      if (v === undefined) v = "";
+      v = v.trim();
+      if (v === "NULL" || v === "") v = null;
+      o[COLS[i]] = v;
+    }
+    out.push(o);
+  }
+  return out;
+}
+
+function toNum(v){
+  if (v === null) return NaN;
+  const n = Number(String(v).replace(/,/g,""));
+  return isFinite(n) ? n : NaN;
+}
+function toDate(v){
+  if (v === null) return null;
+  const d = new Date(v);
+  return isNaN(d) ? null : d;
+}
+
+/* =========================================================================
+   FORECAST ENGINE — 1:1 port of the Python
+   ========================================================================= */
+
+// drop_meter_outliers: rolling median, 2 passes, 2.0× dev, interp inside, ffill/bfill, cummax
+function dropMeterOutliers(arr){
+  const s = arr.map(v => (isNum(v) && v > 0) ? v : NaN);
+  for (let pass=0; pass<2; pass++){
+    const med = new Array(s.length).fill(NaN);
+    const W = CFG.METER_CLEAN_WINDOW;
+    const half = Math.floor(W/2);
+    for (let i=0;i<s.length;i++){
+      const lo = Math.max(0, i-half), hi = Math.min(s.length-1, i+half);
+      const vals = [];
+      for (let j=lo;j<=hi;j++) if (isNum(s[j])) vals.push(s[j]);
+      if (vals.length >= 3) med[i] = median(vals);
+    }
+    let anyBad = false;
+    for (let i=0;i<s.length;i++){
+      if (isNum(s[i]) && isNum(med[i]) && med[i] !== 0){
+        const dev = Math.abs(s[i]-med[i]) / Math.abs(med[i]);
+        if (dev > CFG.METER_OUTLIER){ s[i] = NaN; anyBad = true; }
+      }
+    }
+    if (!anyBad) break;
+  }
+  // interpolate inside, then ffill/bfill
+  let first = -1, last = -1;
+  for (let i=0;i<s.length;i++) if (isNum(s[i])){ if (first<0) first=i; last=i; }
+  for (let i=first+1;i<last;i++){
+    if (!isNum(s[i])){
+      let a=i-1; while(a>=0 && !isNum(s[a])) a--;
+      let b=i+1; while(b<s.length && !isNum(s[b])) b++;
+      if (a>=0 && b<s.length) s[i] = s[a] + (s[b]-s[a])*((i-a)/(b-a));
+    }
+  }
+  // ffill/bfill
+  let lastV = NaN;
+  for (let i=0;i<s.length;i++){ if (isNum(s[i])) lastV = s[i]; else if (isNum(lastV)) s[i] = lastV; }
+  let nextV = NaN;
+  for (let i=s.length-1;i>=0;i--){ if (isNum(s[i])) nextV = s[i]; else if (isNum(nextV)) s[i] = nextV; }
+  // fill remaining NaN with 0, then cummax
+  const filled = s.map(v => isNum(v) ? v : 0);
+  let mx = -Infinity;
+  return filled.map(v => { mx = Math.max(mx, v); return mx; });
+}
+
+// trend_forecast: weighted linear fit (1→2), AR(1) residual, optional log
+function trendForecast(y, n, log){
+  y = y.map(Number);
+  if (y.length === 0) return new Array(n).fill(0);
+  if (y.length < 3) return new Array(n).fill(y[y.length-1]);
+  const yy = log ? y.map(v => Math.log1p(v)) : y.slice();
+  const N = yy.length;
+  // weighted polyfit deg 1
+  let sw=0, swx=0, swy=0, swxx=0, swxy=0;
+  for (let i=0;i<N;i++){
+    const w = 1 + (1.0) * (i/(N-1)); // linspace(1,2)
+    const x = i;
+    sw += w; swx += w*x; swy += w*yy[i]; swxx += w*x*x; swxy += w*x*yy[i];
+  }
+  const denom = sw*swxx - swx*swx;
+  const slope = denom !== 0 ? (sw*swxy - swx*swy) / denom : 0;
+  const intercept = sw !== 0 ? (swy - slope*swx) / sw : 0;
+  // residuals
+  const resid = [];
+  for (let i=0;i<N;i++) resid.push(yy[i] - (intercept + slope*i));
+  let rho = 0;
+  if (N > 1){
+    let den = 0;
+    for (let i=0;i<N-1;i++) den += resid[i]*resid[i];
+    if (den > 0){
+      let num = 0;
+      for (let i=1;i<N;i++) num += resid[i]*resid[i-1];
+      rho = Math.max(-0.95, Math.min(0.95, num/den));
+    }
+  }
+  const out = [];
+  const lastResid = resid[N-1];
+  for (let h=1; h<=n; h++){
+    const trend = intercept + slope*(N - 1 + h);
+    const ar = rho * lastResid * Math.pow(rho, h-1);
+    let v = trend + ar;
+    if (log) v = Math.expm1(v);
+    out.push(v);
+  }
+  return out;
+}
+
+// margin_forecast: median pairwise slope, clipped decline, damping, floor, cap at last
+function marginForecast(y, n){
+  y = y.map(Number);
+  if (y.length === 0) return new Array(n).fill(0);
+  const last = y[y.length-1];
+  const recent = y.slice(-CFG.MARGIN_FIT_MONTHS);
+  let slope = 0;
+  if (recent.length >= 3){
+    const slopes = [];
+    for (let i=0;i<recent.length-1;i++)
+      for (let j=i+1;j<recent.length;j++)
+        slopes.push((recent[j]-recent[i])/(j-i));
+    if (slopes.length) slope = median(slopes);
+  }
+  const decline = Math.max(CFG.MARGIN_MIN_DECLINE, Math.min(CFG.MARGIN_MAX_DECLINE, -slope));
+  const out = [];
+  let cum = 0;
+  for (let h=1; h<=n; h++){
+    cum += decline * Math.pow(CFG.MARGIN_DAMPING, h/12);
+    out.push(last - cum);
+  }
+  return out.map(v => Math.max(Math.min(CFG.MARGIN_FLOOR, last), Math.min(last, v)));
+}
+
+/* =========================================================================
+   PER-MACHINE FORECAST (forecast_serial port)
+   ========================================================================= */
+function forecastSerial(inv){
+  // inv: array of invoice rows (already filtered to TYPES_INCLUDED)
+  // build month grid from min to max
+  const dates = inv.map(r => r._date);
+  const minD = new Date(Math.min(...dates)), maxD = new Date(Math.max(...dates));
+  const start = monthStart(minD), end = monthStart(maxD);
+  const months = [];
+  for (let d = new Date(start); d <= end; d = addMonths(d,1)) months.push(new Date(d));
+  const idxOf = {};
+  months.forEach((d,i)=> idxOf[monthKey(d)] = i);
+
+  // meter = max Meter Reading per month, then clean
+  const meterRaw = new Array(months.length).fill(NaN);
+  const rev = new Array(months.length).fill(0);
+  const prof = new Array(months.length).fill(0);
+  inv.forEach(r => {
+    const i = idxOf[monthKey(r._date)];
+    if (i === undefined) return;
+    if (isNum(r._meter)) meterRaw[i] = isNum(meterRaw[i]) ? Math.max(meterRaw[i], r._meter) : r._meter;
+    if (isNum(r._rev)) rev[i] += r._rev;
+    if (isNum(r._prof)) prof[i] += r._prof;
+  });
+  const meter = dropMeterOutliers(meterRaw);
+
+  // margin: 12-month rolling sum of rev/prof
+  const minP = months.length >= CFG.FULL_HISTORY_MONTHS ? CFG.MARGIN_WINDOW : 1;
+  const rollRev = [], rollProf = [];
+  for (let i=0;i<months.length;i++){
+    let sr=0, sp=0, cnt=0;
+    for (let j=Math.max(0,i-CFG.MARGIN_WINDOW+1); j<=i; j++){ sr+=rev[j]; sp+=prof[j]; cnt++; }
+    if (cnt >= minP){ rollRev.push(sr); rollProf.push(sp); }
+    else { rollRev.push(null); rollProf.push(null); }
+  }
+  const margin = [];
+  for (let i=0;i<months.length;i++){
+    if (rollRev[i] === null || rollProf[i] === null){ margin.push(NaN); continue; }
+    if (rollRev[i] === 0){ margin.push(NaN); continue; }
+    const m = rollProf[i]/rollRev[i];
+    if (!isFinite(m)) { margin.push(NaN); continue; }
+    margin.push(m);
+  }
+  const marginClean = [];
+  for (let i=0;i<margin.length;i++) if (isNum(margin[i])) marginClean.push(margin[i]);
+  // note: python does dropna and keeps index; we keep aligned array but forecasting uses clean values
+
+  const n = Math.max(CFG.HORIZON_YEARS*12, CFG.TABLE_YEARS*12 - months.length);
+  const future = [];
+  for (let i=1;i<=n;i++) future.push(addMonths(months[months.length-1], i));
+
+  let fMeter = new Array(n).fill(NaN);
+  let fMargin = new Array(n).fill(NaN);
+  let forecastable = false;
+  if (months.length >= CFG.MIN_FORECAST_MONTHS && marginClean.length >= 3){
+    const mf = trendForecast(meter, n, CFG.LOG_METER);
+    const gfc = marginForecast(marginClean, n);
+    fMeter = mf; fMargin = gfc; forecastable = true;
+  }
+
+  return {
+    months, meter, margin, f_meter: fMeter, f_margin: fMargin,
+    future, n_months: months.length,
+    short: months.length < CFG.FULL_HISTORY_MONTHS,
+    forecast: forecastable,
+    empty: false
+  };
+}
+
+/* =========================================================================
+   ANALYSE port
+   ========================================================================= */
+function contractYear(date, start){
+  return Math.floor((date.getFullYear()-start.getFullYear())*12 + date.getMonth()-start.getMonth()) / 12 + 1;
+}
+function scaleArr(s){
+  const valid = s.filter(isNum);
+  if (!valid.length) return s.map(()=>0);
+  const mn = Math.min(...valid), mx = Math.max(...valid);
+  if (mx === mn) return s.map(()=>0);
+  return s.map(v => isNum(v) ? (v-mn)/(mx-mn) : NaN);
+}
+function analyse(r){
+  const empty = { full_meter:r.meter, full_margin:r.margin, meter_s:r.meter, margin_s:r.margin,
+    cross_date:null, cross_val:null, cross_meter:null, cross_margin:null, cross_year:null,
+    meter_hit:null, margin_hit:null, meter_done:false, margin_done:false };
+  if (r.empty) return empty;
+
+  const h = CFG.HORIZON_YEARS*12;
+  const fullMeter = r.meter.concat(r.f_meter.slice(0,h));
+  const fullMargin = r.margin.concat(r.f_margin.slice(0,h));
+  const meterS = scaleArr(fullMeter);
+  const marginS = scaleArr(fullMargin);
+
+  const lastAct = r.months[r.months.length-1];
+  let crossDate=null, crossVal=null, crossMeter=null, crossMargin=null, crossYear=null;
+
+  if (r.forecast){
+    // search from last actual month onward
+    const startIdx = r.months.length;
+    for (let i=Math.max(startIdx,1); i<meterS.length; i++){
+      const d0 = meterS[i-1]-marginS[i-1], d1 = meterS[i]-marginS[i];
+      if (isNum(d0) && isNum(d1) && d0 < 0 && d1 >= 0){
+        const frac = -d0/(d1-d0);
+        const t0 = fullMeterIdx(r, i-1), t1 = fullMeterIdx(r, i);
+        // build date from months/future
+        const dates = r.months.concat(r.future);
+        const date0 = dates[i-1], date1 = dates[i];
+        crossDate = new Date(date0.getTime() + (date1.getTime()-date0.getTime())*frac);
+        crossVal = meterS[i-1] + (meterS[i]-meterS[i-1])*frac;
+        crossMeter = fullMeter[i-1] + (fullMeter[i]-fullMeter[i-1])*frac;
+        crossMargin = fullMargin[i-1] + (fullMargin[i]-fullMargin[i-1])*frac;
+        crossYear = contractYear(crossDate, r.months[0]);
+        break;
+      }
+    }
+  }
+  // hit dates
+  const allDates = r.months.concat(r.future);
+  let meterHit=null, marginHit=null;
+  for (let i=0;i<fullMeter.length;i++) if (isNum(fullMeter[i]) && fullMeter[i] >= CFG.METER_TARGET){ meterHit = allDates[i]; break; }
+  for (let i=0;i<fullMargin.length;i++) if (isNum(fullMargin[i]) && fullMargin[i] <= CFG.MARGIN_TARGET){ marginHit = allDates[i]; break; }
+
+  const meterDone = r.meter.length && r.meter[r.meter.length-1] >= CFG.METER_TARGET;
+  const marginDone = r.margin.length && r.margin[r.margin.length-1] <= CFG.MARGIN_TARGET;
+
+  return {
+    full_meter: fullMeter, full_margin: fullMargin, meter_s: meterS, margin_s: marginS,
+    cross_date: crossDate, cross_val: crossVal, cross_meter: crossMeter, cross_margin: crossMargin,
+    cross_year: crossYear, meter_hit: meterHit, margin_hit: marginHit,
+    meter_done: meterDone, margin_done: marginDone
+  };
+}
+function fullMeterIdx(r, i){ return i; } // kept for clarity
+
+/* =========================================================================
+   BUILD YEAR-END + HIT YEARS (port of build_year_end / build_hit_years)
+   ========================================================================= */
+function buildYearEnd(serials, results){
+  const YEAR_METER = {}, YEAR_MARGIN = {}, YEAR_FC = {};
+  serials.forEach(s => {
+    const r = results[s];
+    if (!r || r.empty){ return; }
+    const fullMeter = r.meter.concat(r.f_meter);
+    const fullMargin = r.margin.concat(r.f_margin);
+    const allDates = r.months.concat(r.future);
+    const start = r.months[0], lastActual = r.months[r.months.length-1];
+    const mr={}, gr={}, fr={};
+    for (let y=1; y<=CFG.TABLE_YEARS; y++){
+      const yearEnd = addMonths(start, 12*y - 1);
+      // nearest month index
+      let bestI = -1, bestD = Infinity;
+      for (let i=0;i<allDates.length;i++){
+        const dist = Math.abs(allDates[i].getTime() - yearEnd.getTime());
+        if (dist < bestD){ bestD = dist; bestI = i; }
+      }
+      if (bestI >= 0){
+        mr['Year '+y] = isNum(fullMeter[bestI]) ? fullMeter[bestI] : null;
+        gr['Year '+y] = isNum(fullMargin[bestI]) ? fullMargin[bestI] : null;
+        fr['Year '+y] = allDates[bestI] > lastActual;
+      } else { mr['Year '+y]=null; gr['Year '+y]=null; fr['Year '+y]=false; }
+    }
+    YEAR_METER[s]=mr; YEAR_MARGIN[s]=gr; YEAR_FC[s]=fr;
+  });
+  return { YEAR_METER, YEAR_MARGIN, YEAR_FC };
+}
+
+function buildHitYears(serials, results, info){
+  const out = {};
+  serials.forEach(s => {
+    const r = results[s], a = info[s];
+    if (!r || r.empty || !r.months.length){ out[s] = [null,null]; return; }
+    const start = r.months[0];
+    const allDates = r.months.concat(r.future);
+    let mHit=null, gHit=null;
+    for (let i=0;i<a.full_meter.length;i++) if (isNum(a.full_meter[i]) && a.full_meter[i] >= CFG.METER_TARGET){ mHit = allDates[i]; break; }
+    for (let i=0;i<a.full_margin.length;i++) if (isNum(a.full_margin[i]) && a.full_margin[i] <= CFG.MARGIN_TARGET){ gHit = allDates[i]; break; }
+    const mYear = mHit ? contractYear(mHit, start) : null;
+    const gYear = gHit ? contractYear(gHit, start) : null;
+    out[s] = [mYear, gYear];
+  });
+  return out;
+}
+
+/* =========================================================================
+   APP STATE
+   ========================================================================= */
+let META = [];            // [{serial, customer, group, site}]
+let RESULTS = {};         // serial -> forecast_serial output
+let INFO = {};            // serial -> analyse output
+let YEAR_METER={}, YEAR_MARGIN={}, YEAR_FC={}, HIT_YEAR={};
+let LABELS = {};          // serial -> {customer, group, site}
+
+const filters = { customer:'all', serial:'all', group:'all' };
+let sortMode = 'meet';
+
+/* =========================================================================
+   LOAD & COMPUTE
+   ========================================================================= */
+async function boot(){
+  try {
+    const res = await fetch(CSV_URL);
+    if (!res.ok) throw new Error("HTTP "+res.status);
+    const text = await res.text();
+    const raw = parseCSV(text);
+
+    // normalise types
+    raw.forEach(r => {
+      r._date  = toDate(r["Invoice Date"]);
+      r._meter = toNum(r["Meter Reading"]);
+      r._rev   = toNum(r["Total Revenue"]);
+      r._prof  = toNum(r["Total Profit"]);
+    });
+
+    // drop rows missing Invoice Date / Serial
+    const clean = raw.filter(r => r._date && r["Serial Number"]);
+
+    // meta: last per serial
+    const metaMap = {};
+    clean.forEach(r => {
+      metaMap[r["Serial Number"]] = {
+        serial: r["Serial Number"],
+        customer: r["Customer Number"] || "",
+        group: r["Machine Group"] || "",
+        site: r["Site Name"] || "",
+        _last: r._date
+      };
+    });
+    META = Object.values(metaMap).map(m => ({serial:m.serial, customer:m.customer, group:m.group, site:m.site}));
+    LABELS = {};
+    META.forEach(m => LABELS[m.serial] = {customer:m.customer, group:m.group, site:m.site});
+
+    // filter to TYPES_INCLUDED
+    const used = clean.filter(r => CFG.TYPES_INCLUDED.includes(r["Type"]));
+
+    // group by serial
+    const bySerial = {};
+    used.forEach(r => {
+      const s = r["Serial Number"];
+      (bySerial[s] = bySerial[s] || []).push(r);
+    });
+
+    // forecast each
+    RESULTS = {}; INFO = {};
+    let done = 0;
+    const total = META.length;
+    for (const m of META){
+      const inv = bySerial[m.serial];
+      if (!inv || !inv.length){
+        RESULTS[m.serial] = { months:[], meter:[], margin:[], f_meter:[], f_margin:[], future:[],
+          n_months:0, short:true, forecast:false, empty:true };
+      } else {
+        inv.sort((a,b)=> a._date - b._date);
+        RESULTS[m.serial] = forecastSerial(inv);
+      }
+      INFO[m.serial] = analyse(RESULTS[m.serial]);
+      done++;
+    }
+
+    const serials = META.map(m=>m.serial);
+    const ye = buildYearEnd(serials, RESULTS);
+    YEAR_METER = ye.YEAR_METER; YEAR_MARGIN = ye.YEAR_MARGIN; YEAR_FC = ye.YEAR_FC;
+    HIT_YEAR = buildHitYears(serials, RESULTS, INFO);
+
+    // populate filter dropdowns
+    populateFilters();
+    // bind events
+    bindEvents();
+    // initial render
+    renderAll();
+  } catch (e){
+    console.error(e);
+    document.querySelectorAll(".loading").forEach(el => el.textContent = "Failed to load CSV: "+e.message);
+  }
+}
+
+/* =========================================================================
+   FILTERS
+   ========================================================================= */
+function uniq(arr){ return [...new Set(arr.filter(Boolean))].sort(); }
+
+function populateFilters(){
+  const custs = uniq(META.map(m=>m.customer));
+  const sers  = uniq(META.map(m=>m.serial));
+  const grps  = uniq(META.map(m=>m.group));
+  const fill = (sel, list) => {
+    sel.innerHTML = '<option value="all">All</option>' + list.map(v=>`<option value="${v}">${v}</option>`).join("");
+  };
+  fill(document.getElementById('sCust'), custs);
+  fill(document.getElementById('sSer'), sers);
+  fill(document.getElementById('sGrp'), grps);
+}
+
+function bindEvents(){
+  const bind = (inputId, selId, key) => {
+    const inp = document.getElementById(inputId), sel = document.getElementById(selId);
+    inp.addEventListener('input', ()=>{ filters[key] = sel.value; refreshDropdowns(); renderAll(); });
+    sel.addEventListener('change', ()=>{ filters[key] = sel.value; refreshDropdowns(); renderAll(); });
+  };
+  bind('fCust','sCust','customer');
+  bind('fSer','sSer','serial');
+  bind('fGrp','sGrp','group');
+  document.getElementById('sSort').addEventListener('change', e => { sortMode = e.target.value; renderAll(); });
+  document.querySelectorAll('.navbtn').forEach(b => {
+    b.addEventListener('click', ()=>{
+      document.querySelectorAll('.navbtn').forEach(x=>x.classList.remove('active'));
+      document.querySelectorAll('.page').forEach(x=>x.classList.remove('active'));
+      b.classList.add('active');
+      document.getElementById('page-'+b.dataset.page).classList.add('active');
+    });
+  });
+}
+
+function refreshDropdowns(){
+  // re-filter dropdown options based on other active filters
+  const filterBy = (pred) => META.filter(pred);
+  const custs = uniq(filterBy(m => (filters.serial==='all'||m.serial===filters.serial) &&
+                                  (filters.group==='all'||m.group===filters.group)).map(m=>m.customer));
+  const sers  = uniq(filterBy(m => (filters.customer==='all'||m.customer===filters.customer) &&
+                                  (filters.group==='all'||m.group===filters.group)).map(m=>m.serial));
+  const grps  = uniq(filterBy(m => (filters.customer==='all'||m.customer===filters.customer) &&
+                                  (filters.serial==='all'||m.serial===filters.serial)).map(m=>m.group));
+  const setOpts = (selId, list, cur) => {
+    const sel = document.getElementById(selId);
+    sel.innerHTML = '<option value="all">All</option>' + list.map(v=>`<option value="${v}">${v}</option>`).join("");
+    if (cur !== 'all' && list.includes(cur)) sel.value = cur;
+    else { sel.value = 'all'; }
+  };
+  setOpts('sCust', custs, filters.customer);
+  setOpts('sSer', sers, filters.serial);
+  setOpts('sGrp', grps, filters.group);
+  // sync state if options changed
+  filters.customer = document.getElementById('sCust').value;
+  filters.serial = document.getElementById('sSer').value;
+  filters.group = document.getElementById('sGrp').value;
+}
+
+function getFiltered(){
+  return META.filter(m => {
+    if (filters.customer!=='all' && m.customer!==filters.customer) return false;
+    if (filters.serial!=='all' && m.serial!==filters.serial) return false;
+    if (filters.group!=='all' && m.group!==filters.group) return false;
+    return true;
+  }).map(m=>m.serial);
+}
+
+/* =========================================================================
+   SORT KEY
+   ========================================================================= */
+function sortKey(s){
+  const r = RESULTS[s], a = INFO[s];
+  if (!r || r.empty || !r.forecast) return [2, new Date(2200,0,1), s];
+  let done, d;
+  if (sortMode==='meter'){ done = a.meter_done; d = a.meter_hit; }
+  else if (sortMode==='margin'){ done = a.margin_done; d = a.margin_hit; }
+  else { done = false; d = a.cross_date; }
+  if (done) return [0, new Date(1900,0,1), s];
+  if (!d) return [1, new Date(2200,0,1), s];
+  return [0, d, s];
+}
+
+/* =========================================================================
+   RENDER: ALL
+   ========================================================================= */
+function renderAll(){
+  renderLifecycle();
+  renderMargin();
+  renderForecast();
+}
+
+/* =========================================================================
+   RENDER: LIFECYCLE
+   ========================================================================= */
+function renderLifecycle(){
+  const wrap = document.getElementById('lifecycleWrap');
+  const serials = getFiltered();
+  if (!serials.length){ wrap.innerHTML = '<div class="nodata">No machines match these filters.</div>'; return; }
+
+  // group by site|customer|group
+  const groups = {};
+  serials.forEach(s => {
+    const m = META.find(x=>x.serial===s);
+    const key = m.site+'||'+m.customer+'||'+m.group;
+    if (!groups[key]) groups[key] = { site:m.site, customer:m.customer, group:m.group, serials:[] };
+    groups[key].serials.push(s);
+  });
+
+  const rows = [];
+  let totalMSum=0, totalGSum=0, totalN=0;
+  Object.values(groups).forEach(g => {
+    const mY=[], gY=[];
+    g.serials.forEach(s => {
+      const [my,gy] = HIT_YEAR[s] || [null,null];
+      if (my!==null && my<=CFG.TABLE_YEARS) mY.push(my);
+      if (gy!==null && gy<=CFG.TABLE_YEARS) gY.push(gy);
+    });
+    const n = g.serials.length;
+    const mAvg = mY.length ? mY.reduce((a,b)=>a+b,0)/mY.length : null;
+    const gAvg = gY.length ? gY.reduce((a,b)=>a+b,0)/gY.length : null;
+    if (mAvg!==null){ totalMSum += mAvg*n; }
+    if (gAvg!==null){ totalGSum += gAvg*n; totalN += n; }
+    rows.push({ ...g, n, mAvg, gAvg });
+  });
+  const totalMAvg = totalN ? totalMSum/totalN : null;
+  const totalGAvg = totalN ? totalGSum/totalN : null;
+
+  const heat = v => {
+    if (v===null) return "";
+    const intensity = Math.max(0, Math.min(1, (v-1)/Math.max(CFG.TABLE_YEARS-1,1)));
+    const r=255, g=Math.round(50+(230-50)*intensity), b=Math.round(50+(230-50)*intensity);
+    const col = intensity<0.4 ? '#fff' : '#333';
+    return `background:rgb(${r},${g},${b});color:${col};font-weight:bold`;
+  };
+
+  let html = '<table><caption>Average contract year to first reach 15,000 on meter or fall to 25% margin. Year 1 = first invoice month. Dark red = early, light red = late.</caption>';
+  html += '<thead><tr><th>Site Name</th><th>Customer Number</th><th>Machine Group</th><th>Trucks</th><th>&gt;15,000 (avg yr)</th><th>Margin 25% (avg yr)</th></tr></thead><tbody>';
+  rows.forEach(r => {
+    html += `<tr><td>${r.site}</td><td>${r.customer}</td><td>${r.group}</td><td>${r.n}</td>
+      <td style="${heat(r.mAvg)}">${r.mAvg!==null?'Year '+r.mAvg.toFixed(1):'—'}</td>
+      <td style="${heat(r.gAvg)}">${r.gAvg!==null?'Year '+r.gAvg.toFixed(1):'—'}</td></tr>`;
+  });
+  html += `<tr style="background:#f0f4ff;font-weight:700"><td colspan="3">Total</td><td>${totalN}</td>
+    <td style="${heat(totalMAvg)}">${totalMAvg!==null?'Year '+totalMAvg.toFixed(1):'—'}</td>
+    <td style="${heat(totalGAvg)}">${totalGAvg!==null?'Year '+totalGAvg.toFixed(1):'—'}</td></tr>`;
+  html += '</tbody></table>';
+  wrap.innerHTML = html;
+}
+
+/* =========================================================================
+   RENDER: MARGIN
+   ========================================================================= */
+function renderMargin(){
+  const wrap = document.getElementById('marginWrap');
+  const serials = getFiltered().slice().sort((a,b)=>{
+    const ka=sortKey(a), kb=sortKey(b);
+    if (ka[0]!==kb[0]) return ka[0]-kb[0];
+    if (ka[1] instanceof Date && kb[1] instanceof Date) return ka[1]-kb[1];
+    return ka[2].localeCompare(kb[2]);
+  });
+  if (!serials.length){ wrap.innerHTML = '<div class="nodata">No machines match these filters.</div>'; return; }
+
+  let html = '<table><caption>Margin at year-end. Grey italics = forecast. Red = at or below 25%. Green = year lines meet.</caption>';
+  html += '<thead><tr><th>Site</th><th>Customer</th><th>Serial</th><th>Group</th>';
+  for (let y=1;y<=CFG.TABLE_YEARS;y++) html += `<th>Year ${y}</th>`;
+  html += '</tr></thead><tbody>';
+
+  serials.forEach(s => {
+    const m = META.find(x=>x.serial===s);
+    const mr = YEAR_MARGIN[s] || {}, fr = YEAR_FC[s] || {};
+    const cy = INFO[s] ? INFO[s].cross_year : null;
+    html += `<tr><td>${m.site}</td><td>${m.customer}</td><td>${s}</td><td>${m.group}</td>`;
+    for (let y=1;y<=CFG.TABLE_YEARS;y++){
+      const k='Year '+y, v=mr[k], isFc=fr[k]||false;
+      let st='', txt='—';
+      if (v!==null && v!==undefined){
+        txt=(v*100).toFixed(1)+'%';
+        if (isFc) st='color:#888;font-style:italic;background:#f3f3f3';
+        if (v<=CFG.MARGIN_TARGET) st='color:#9b1c1c;background:#f8c9c9;font-weight:bold';
+        if (cy===y) st='color:#14532d;background:#bbf7d0;font-weight:bold';
+      }
+      html += `<td style="${st}">${txt}</td>`;
+    }
+    html += '</tr>';
+  });
+  html += '</tbody></table>';
+  wrap.innerHTML = html;
+}
+
+/* =========================================================================
+   RENDER: FORECAST (summary + table + chart)
+   ========================================================================= */
+function renderForecast(){
+  const serials = getFiltered().slice().sort((a,b)=>{
+    const ka=sortKey(a), kb=sortKey(b);
+    if (ka[0]!==kb[0]) return ka[0]-kb[0];
+    if (ka[1] instanceof Date && kb[1] instanceof Date) return ka[1]-kb[1];
+    return ka[2].localeCompare(kb[2]);
+  });
+  const sumBox = document.getElementById('summaryBox');
+  const wrap = document.getElementById('forecastWrap');
+  const chartBox = document.getElementById('chartBox');
+
+  if (!serials.length){
+    sumBox.innerHTML = '<div class="nodata">No machines match these filters.</div>';
+    wrap.innerHTML = ''; chartBox.innerHTML = '';
+    return;
+  }
+  // if only 1 machine filtered → show it; otherwise show first sorted
+  const s = serials[0];
+  const m = META.find(x=>x.serial===s);
+  const r = RESULTS[s], a = INFO[s];
+
+  // ---- summary ----
+  const when = (d, done, noneText) => {
+    if (done) return "already reached (actual data)";
+    if (!d) return noneText;
+    return `${fmtMonth(d)} (Year ${contractYear(d, r.months[0])})`;
+  };
+  const meetTxt = a.cross_date
+    ? `${fmtMonth(a.cross_date)} (Year ${a.cross_year}) — meter ~ ${Math.round(a.cross_meter).toLocaleString()}, margin ~ ${(a.cross_margin*100).toFixed(0)}%`
+    : "not within the forecast horizon";
+
+  let h = `<div class="sumbox">`;
+  h += `<div style="font-size:28px;font-weight:700;margin-bottom:6px">Forecast summary</div>`;
+  h += `<div style="font-size:17px;color:#666;margin-bottom:14px">Serial ${s} | ${m.customer} | ${m.group} | ${m.site}</div>`;
+  if (r.empty){
+    h += `<div class="muted">No invoices of the included types — nothing to forecast.</div>`;
+  } else if (!r.forecast){
+    h += `<div class="muted">Not enough history to forecast: only ${r.n_months} months (needs at least ${CFG.MIN_FORECAST_MONTHS}).</div>`;
+  } else {
+    if (r.short) h += `<div style="font-size:14px;color:#b45309;background:#fef3c7;padding:6px 10px;border-radius:6px;margin-bottom:10px;display:inline-block">Only ${r.n_months} months of history — forecast is indicative only.</div>`;
+    h += `<div class="row green"><b>Lines meet:</b> ${meetTxt}</div>`;
+    h += `<div class="row blue"><b>Meter hits ${CFG.METER_TARGET.toLocaleString()}:</b> ${when(a.meter_hit, a.meter_done, "not within forecast")}</div>`;
+    h += `<div class="row red"><b>Margin hits ${(CFG.MARGIN_TARGET*100).toFixed(0)}%:</b> ${when(a.margin_hit, a.margin_done, "not within forecast")}</div>`;
+  }
+  h += `</div>`;
+  sumBox.innerHTML = h;
+
+  // ---- table ----
+  if (r.empty || !r.forecast){
+    wrap.innerHTML = '<div class="nodata">No year-end table — not forecastable.</div>';
+  } else {
+    const mr = YEAR_METER[s] || {}, gr = YEAR_MARGIN[s] || {}, fr = YEAR_FC[s] || {};
+    let th = '<table><caption>Year-end meter &amp; margin. Grey italics = forecast. Red = target reached. Green = year lines meet.</caption>';
+    th += '<thead><tr><th>Metric</th>';
+    for (let y=1;y<=CFG.TABLE_YEARS;y++) th += `<th>Year ${y}</th>`;
+    th += '</tr></thead><tbody>';
+    // meter row
+    th += '<tr><td style="font-weight:600">Meter reading</td>';
+    for (let y=1;y<=CFG.TABLE_YEARS;y++){
+      const k='Year '+y, v=mr[k], isFc=fr[k]||false;
+      let st='', txt='—';
+      if (v!==null && v!==undefined){
+        txt=Math.round(v).toLocaleString();
+        if (isFc) st='color:#888;font-style:italic;background:#f3f3f3';
+        if (v>=CFG.METER_TARGET) st='color:#9b1c1c;background:#f8c9c9;font-weight:bold';
+        if (a.cross_year===y) st='color:#14532d;background:#bbf7d0;font-weight:bold';
+      }
+      th += `<td style="${st}">${txt}</td>`;
+    }
+    th += '</tr>';
+    // margin row
+    th += '<tr><td style="font-weight:600">Margin</td>';
+    for (let y=1;y<=CFG.TABLE_YEARS;y++){
+      const k='Year '+y, v=gr[k], isFc=fr[k]||false;
+      let st='', txt='—';
+      if (v!==null && v!==undefined){
+        txt=(v*100).toFixed(1)+'%';
+        if (isFc) st='color:#888;font-style:italic;background:#f3f3f3';
+        if (v<=CFG.MARGIN_TARGET) st='color:#9b1c1c;background:#f8c9c9;font-weight:bold';
+        if (a.cross_year===y) st='color:#14532d;background:#bbf7d0;font-weight:bold';
+      }
+      th += `<td style="${st}">${txt}</td>`;
+    }
+    th += '</tr></tbody></table>';
+    wrap.innerHTML = th;
+  }
+
+  // ---- chart ----
+  drawChart(s);
+}
+
+/* =========================================================================
+   PLOTLY CHART — meter vs margin (scaled)
+   ========================================================================= */
+function drawChart(s){
+  const box = document.getElementById('chartBox');
+  box.innerHTML = '';
+  const r = RESULTS[s], a = INFO[s];
+  if (r.empty){ box.innerHTML = '<div class="nodata">No chart — this machine has no data to plot.</div>'; return; }
+
+  const fullMeter = a.full_meter, fullMargin = a.full_margin;
+  const meterS = a.meter_s, marginS = a.margin_s;
+  const lastAct = r.months[r.months.length-1];
+  const allDates = r.months.concat(r.future);
+  const horizonEnd = allDates[allDates.length-1];
+
+  const splitIdx = r.months.length; // first forecast index
+
+  const mkTrace = (y, dates, sliceFrom, sliceTo, name, colour, dash, fmt) => {
+    const x = [], yy = [], cd = [];
+    for (let i=sliceFrom; i<sliceTo; i++){
+      x.push(dates[i]); yy.push(y[i]*100); cd.push(y[i]);
+    }
+    return {
+      x, y: yy, name, mode:'lines',
+      line:{color:colour, width:3, dash},
+      customdata: cd,
+      hovertemplate: name+': '+fmt+'<extra></extra>'
+    };
+  };
+
+  const traces = [];
+  if (a.full_meter.length){
+    traces.push(mkTrace(meterS, allDates, 0, splitIdx, 'Meter (actual)', 'royalblue', 'solid', '%{customdata:,.0f}'));
+    if (r.forecast)
+      traces.push(mkTrace(meterS, allDates, splitIdx, allDates.length, 'Meter (forecast)', 'royalblue', 'dot', '%{customdata:,.0f}'));
+    traces.push(mkTrace(marginS, allDates, 0, splitIdx, 'Margin % (actual)', 'crimson', 'solid', '%{customdata:.1f}%'));
+    if (r.forecast)
+      traces.push(mkTrace(marginS, allDates, splitIdx, allDates.length, 'Margin % (forecast)', 'crimson', 'dot', '%{customdata:.1f}%'));
+  }
+
+  // cross marker
+  if (a.cross_date && isNum(a.cross_val)){
+    traces.push({
+      x:[a.cross_date], y:[a.cross_val*100], mode:'markers+text',
+      marker:{size:14, color:'black', symbol:'x'},
+      text:[`Lines meet<br>${fmtMonth(a.cross_date)}`], textposition:'top center',
+      showlegend:false, hoverinfo:'skip'
+    });
+  }
+
+  // target lines (scaled)
+  const mnM = Math.min(...fullMeter.filter(isNum)), mxM = Math.max(...fullMeter.filter(isNum));
+  const mnG = Math.min(...fullMargin.filter(isNum)), mxG = Math.max(...fullMargin.filter(isNum));
+  const scaleVal = (v, mn, mx) => (mx===mn) ? 0 : (v-mn)/(mx-mn)*100;
+  const yMeter = scaleVal(CFG.METER_TARGET, mnM, mxM);
+  const yMargin = scaleVal(CFG.MARGIN_TARGET, mnG, mxG);
+
+  const shapes = [], annotations = [];
+  if (r.forecast){
+    shapes.push({type:'line', xref:'paper', x0:0, x1:1, yref:'y', y0:yMeter, y1:yMeter,
+      line:{color:'royalblue', width:1, dash:'dash'}});
+    annotations.push({xref:'paper', x:0, y:yMeter, yref:'y', text:`Meter = ${CFG.METER_TARGET.toLocaleString()}`,
+      showarrow:false, font:{color:'royalblue', size:11}, xanchor:'left', yanchor:'bottom'});
+    shapes.push({type:'line', xref:'paper', x0:0, x1:1, yref:'y', y0:yMargin, y1:yMargin,
+      line:{color:'crimson', width:1, dash:'dash'}});
+    annotations.push({xref:'paper', x:0, y:yMargin, yref:'y', text:`Margin = ${(CFG.MARGIN_TARGET*100).toFixed(0)}%`,
+      showarrow:false, font:{color:'crimson', size:11}, xanchor:'left', yanchor:'top'});
+  }
+
+  // hit markers
+  if (r.forecast){
+    if (a.meter_hit && a.meter_hit <= horizonEnd){
+      traces.push({x:[a.meter_hit], y:[yMeter], mode:'markers+text',
+        marker:{size:11, color:'royalblue', symbol:'diamond'},
+        text:[`Meter hits ${CFG.METER_TARGET.toLocaleString()}<br>${fmtMonth(a.meter_hit)}`],
+        textposition:'top right', showlegend:false, hoverinfo:'skip'});
+    }
+    if (a.margin_hit && a.margin_hit <= horizonEnd){
+      traces.push({x:[a.margin_hit], y:[yMargin], mode:'markers+text',
+        marker:{size:11, color:'crimson', symbol:'diamond'},
+        text:[`Margin hits ${(CFG.MARGIN_TARGET*100).toFixed(0)}%<br>${fmtMonth(a.margin_hit)}`],
+        textposition:'top right', showlegend:false, hoverinfo:'skip'});
+    }
+  }
+
+  const xStart = new Date(Math.min(allDates[0].getTime(), allDates[0].getTime()));
+  const xEnd = new Date(horizonEnd.getTime());
+  xEnd.setMonth(xEnd.getMonth()+6);
+
+  const layout = {
+    autosize:true, height:650, hovermode:'x unified', template:'plotly_white',
+    margin:{t:40,b:130,l:50,r:60},
+    legend:{orientation:'h', yanchor:'top', y:-0.12, xanchor:'center', x:0.5},
+    xaxis:{title:'Date', showline:true, linewidth:2, linecolor:'#444', mirror:true, showgrid:false,
+      range:[new Date(xStart.getFullYear(), xStart.getMonth()-2, 1), xEnd]},
+    yaxis:{showticklabels:false, showline:true, showgrid:false, linewidth:2, linecolor:'#444',
+      mirror:true, range:[-8,115]},
+    shapes, annotations
+  };
+
+  Plotly.newPlot(box, traces, layout, {displaylogo:false, responsive:true});
+}
+
+/* =========================================================================
+   GO
+   ========================================================================= */
+boot();
+</script>
 </body>
 </html>
