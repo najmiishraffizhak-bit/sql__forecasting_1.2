@@ -30,7 +30,7 @@
        box-shadow:0 2px 10px rgba(0,0,0,.03);margin-bottom:28px;overflow:hidden}
   .stitle{font-size:20px;font-weight:700;color:#0b2a4a;margin-bottom:14px;display:flex;align-items:center;gap:8px}
   .stitle .pill{background:#eef2ff;border-radius:20px;padding:2px 12px;font-size:13px;font-weight:600;color:#1d4ed8}
-  .tw{max-height:560px;overflow:auto;border:1px solid #d0d7de;border-radius:12px;padding:2px 4px 4px}
+  .tw{max-height:520px;overflow:auto;border:1px solid #d0d7de;border-radius:12px;padding:2px 4px 4px}
   .tw table{border-collapse:collapse;width:100%;font-size:13.5px;font-family:'Segoe UI',Arial,sans-serif}
   .tw th{border:1px solid #9aa0a6;padding:7px 12px;background:#eef1f5;text-align:center;font-weight:600;
        color:#1e2b3c;position:sticky;top:0;z-index:2}
@@ -82,28 +82,28 @@
   <!-- PAGE 1: LIFECYCLE -->
   <div id="page-lifecycle" class="page active">
     <div class="card">
-      <div class="stitle">Truck lifecycle <span class="pill">grouped by site &amp; customer</span></div>
+      <div class="stitle">Truck lifecycle <span class="pill">average contract year to target</span></div>
       <div id="lifecycleWrap" class="tw"><div class="loading">Loading &amp; forecasting…</div></div>
     </div>
   </div>
 
-  <!-- PAGE 2: MARGIN -->
+  <!-- PAGE 2: MARGIN (now includes fleet summary + meter reading) -->
   <div id="page-margin" class="page">
     <div class="card">
       <div class="stitle">Fleet summary <span class="pill">targets reached per year</span></div>
       <div id="fleetSummaryWrap" class="tw"><div class="loading">Loading…</div></div>
     </div>
     <div class="card">
-      <div class="stitle">Meter reading <span class="pill">sorted by shortest year to 15,000</span></div>
+      <div class="stitle">Meter reading <span class="pill">sorted by reaching 15,000</span></div>
       <div id="meterWrap" class="tw"><div class="loading">Loading…</div></div>
     </div>
     <div class="card">
-      <div class="stitle">Margin analysis <span class="pill">sorted by shortest year to below 25%</span></div>
+      <div class="stitle">Margin analysis <span class="pill">sorted by 25% threshold</span></div>
       <div id="marginWrap" class="tw"><div class="loading">Loading…</div></div>
     </div>
   </div>
 
-  <!-- PAGE 3: FORECAST -->
+  <!-- PAGE 3: FORECAST SUMMARY -->
   <div id="page-forecast" class="page">
     <div class="card">
       <div class="stitle">Forecast summary <span class="pill">top filtered machine</span></div>
@@ -123,7 +123,7 @@
 
 <script>
 /* =========================================================================
-   CONFIG
+   CONFIG — mirrors your Python SETTINGS block
    ========================================================================= */
 const CFG = {
   TYPES_INCLUDED: ["AGREEMENT","EXTERNAL","INTERNAL"],
@@ -145,7 +145,7 @@ const CFG = {
 };
 
 /* =========================================================================
-   HELPERS
+   MINI MATH HELPERS
    ========================================================================= */
 const isNum = v => typeof v === "number" && isFinite(v);
 const median = a => {
@@ -182,11 +182,12 @@ function parseCSV(text){
       if (ch === '"') inQ = true;
       else if (ch === ","){ row.push(field); field=""; }
       else if (ch === "\n"){ row.push(field); field=""; rows.push(row); row=[]; }
-      else if (ch === "\r"){ }
+      else if (ch === "\r"){ /* skip */ }
       else field += ch;
     }
   }
   if (field.length || row.length){ row.push(field); rows.push(row); }
+
   if (rows.length && String(rows[0][0]).trim() === "Customer Number") rows.shift();
 
   const out = [];
@@ -204,6 +205,7 @@ function parseCSV(text){
   }
   return out;
 }
+
 function toNum(v){
   if (v === null) return NaN;
   const n = Number(String(v).replace(/,/g,""));
@@ -216,13 +218,15 @@ function toDate(v){
 }
 
 /* =========================================================================
-   FORECAST ENGINE
+   FORECAST ENGINE — 1:1 port of the Python
    ========================================================================= */
+
 function dropMeterOutliers(arr){
   const s = arr.map(v => (isNum(v) && v > 0) ? v : NaN);
   for (let pass=0; pass<2; pass++){
     const med = new Array(s.length).fill(NaN);
-    const W = CFG.METER_CLEAN_WINDOW, half = Math.floor(W/2);
+    const W = CFG.METER_CLEAN_WINDOW;
+    const half = Math.floor(W/2);
     for (let i=0;i<s.length;i++){
       const lo = Math.max(0, i-half), hi = Math.min(s.length-1, i+half);
       const vals = [];
@@ -264,7 +268,8 @@ function trendForecast(y, n, log){
   const N = yy.length;
   let sw=0, swx=0, swy=0, swxx=0, swxy=0;
   for (let i=0;i<N;i++){
-    const w = 1 + (i/(N-1)), x = i;
+    const w = 1 + (1.0) * (i/(N-1));
+    const x = i;
     sw += w; swx += w*x; swy += w*yy[i]; swxx += w*x*x; swxy += w*x*yy[i];
   }
   const denom = sw*swxx - swx*swx;
@@ -285,7 +290,9 @@ function trendForecast(y, n, log){
   const out = [];
   const lastResid = resid[N-1];
   for (let h=1; h<=n; h++){
-    let v = (intercept + slope*(N - 1 + h)) + rho * lastResid * Math.pow(rho, h-1);
+    const trend = intercept + slope*(N - 1 + h);
+    const ar = rho * lastResid * Math.pow(rho, h-1);
+    let v = trend + ar;
     if (log) v = Math.expm1(v);
     out.push(v);
   }
@@ -315,6 +322,9 @@ function marginForecast(y, n){
   return out.map(v => Math.max(Math.min(CFG.MARGIN_FLOOR, last), Math.min(last, v)));
 }
 
+/* =========================================================================
+   PER-MACHINE FORECAST
+   ========================================================================= */
 function forecastSerial(inv){
   const dates = inv.map(r => r._date);
   const minD = new Date(Math.min(...dates)), maxD = new Date(Math.max(...dates));
@@ -346,11 +356,14 @@ function forecastSerial(inv){
   }
   const margin = [];
   for (let i=0;i<months.length;i++){
-    if (rollRev[i] === null || rollProf[i] === null || rollRev[i] === 0){ margin.push(NaN); continue; }
+    if (rollRev[i] === null || rollProf[i] === null){ margin.push(NaN); continue; }
+    if (rollRev[i] === 0){ margin.push(NaN); continue; }
     const m = rollProf[i]/rollRev[i];
-    margin.push(isFinite(m) ? m : NaN);
+    if (!isFinite(m)) { margin.push(NaN); continue; }
+    margin.push(m);
   }
-  const marginClean = margin.filter(isNum);
+  const marginClean = [];
+  for (let i=0;i<margin.length;i++) if (isNum(margin[i])) marginClean.push(margin[i]);
 
   const n = Math.max(CFG.HORIZON_YEARS*12, CFG.TABLE_YEARS*12 - months.length);
   const future = [];
@@ -360,9 +373,9 @@ function forecastSerial(inv){
   let fMargin = new Array(n).fill(NaN);
   let forecastable = false;
   if (months.length >= CFG.MIN_FORECAST_MONTHS && marginClean.length >= 3){
-    fMeter = trendForecast(meter, n, CFG.LOG_METER);
-    fMargin = marginForecast(marginClean, n);
-    forecastable = true;
+    const mf = trendForecast(meter, n, CFG.LOG_METER);
+    const gfc = marginForecast(marginClean, n);
+    fMeter = mf; fMargin = gfc; forecastable = true;
   }
 
   return {
@@ -402,7 +415,8 @@ function analyse(r){
   let crossDate=null, crossVal=null, crossMeter=null, crossMargin=null, crossYear=null;
 
   if (r.forecast){
-    for (let i=Math.max(r.months.length,1); i<meterS.length; i++){
+    const startIdx = r.months.length;
+    for (let i=Math.max(startIdx,1); i<meterS.length; i++){
       const d0 = meterS[i-1]-marginS[i-1], d1 = meterS[i]-marginS[i];
       if (isNum(d0) && isNum(d1) && d0 < 0 && d1 >= 0){
         const frac = -d0/(d1-d0);
@@ -422,12 +436,14 @@ function analyse(r){
   for (let i=0;i<fullMeter.length;i++) if (isNum(fullMeter[i]) && fullMeter[i] >= CFG.METER_TARGET){ meterHit = allDates[i]; break; }
   for (let i=0;i<fullMargin.length;i++) if (isNum(fullMargin[i]) && fullMargin[i] <= CFG.MARGIN_TARGET){ marginHit = allDates[i]; break; }
 
+  const meterDone = r.meter.length && r.meter[r.meter.length-1] >= CFG.METER_TARGET;
+  const marginDone = r.margin.length && r.margin[r.margin.length-1] <= CFG.MARGIN_TARGET;
+
   return {
     full_meter: fullMeter, full_margin: fullMargin, meter_s: meterS, margin_s: marginS,
     cross_date: crossDate, cross_val: crossVal, cross_meter: crossMeter, cross_margin: crossMargin,
     cross_year: crossYear, meter_hit: meterHit, margin_hit: marginHit,
-    meter_done: r.meter.length && r.meter[r.meter.length-1] >= CFG.METER_TARGET,
-    margin_done: r.margin.length && r.margin[r.margin.length-1] <= CFG.MARGIN_TARGET
+    meter_done: meterDone, margin_done: marginDone
   };
 }
 
@@ -438,7 +454,7 @@ function buildYearEnd(serials, results){
   const YEAR_METER = {}, YEAR_MARGIN = {}, YEAR_FC = {};
   serials.forEach(s => {
     const r = results[s];
-    if (!r || r.empty) return;
+    if (!r || r.empty){ return; }
     const fullMeter = r.meter.concat(r.f_meter);
     const fullMargin = r.margin.concat(r.f_margin);
     const allDates = r.months.concat(r.future);
@@ -472,23 +488,27 @@ function buildHitYears(serials, results, info){
     let mHit=null, gHit=null;
     for (let i=0;i<a.full_meter.length;i++) if (isNum(a.full_meter[i]) && a.full_meter[i] >= CFG.METER_TARGET){ mHit = allDates[i]; break; }
     for (let i=0;i<a.full_margin.length;i++) if (isNum(a.full_margin[i]) && a.full_margin[i] <= CFG.MARGIN_TARGET){ gHit = allDates[i]; break; }
-    out[s] = [mHit ? Math.round(contractYear(mHit, start)) : null,
-              gHit ? Math.round(contractYear(gHit, start)) : null];
+    const mYear = mHit ? contractYear(mHit, start) : null;
+    const gYear = gHit ? contractYear(gHit, start) : null;
+    out[s] = [mYear, gYear];
   });
   return out;
 }
 
 /* =========================================================================
-   STATE
+   APP STATE
    ========================================================================= */
-let META = [], RESULTS = {}, INFO = {};
+let META = [];
+let RESULTS = {};
+let INFO = {};
 let YEAR_METER={}, YEAR_MARGIN={}, YEAR_FC={}, HIT_YEAR={};
 let LABELS = {};
+
 const filters = { customer:'all', serial:'all', group:'all' };
 let sortMode = 'meet';
 
 /* =========================================================================
-   BOOT
+   LOAD & COMPUTE
    ========================================================================= */
 async function boot(){
   try {
@@ -503,13 +523,17 @@ async function boot(){
       r._rev   = toNum(r["Total Revenue"]);
       r._prof  = toNum(r["Total Profit"]);
     });
+
     const clean = raw.filter(r => r._date && r["Serial Number"]);
 
     const metaMap = {};
     clean.forEach(r => {
       metaMap[r["Serial Number"]] = {
-        serial: r["Serial Number"], customer: r["Customer Number"] || "",
-        group: r["Machine Group"] || "", site: r["Site Name"] || "", _last: r._date
+        serial: r["Serial Number"],
+        customer: r["Customer Number"] || "",
+        group: r["Machine Group"] || "",
+        site: r["Site Name"] || "",
+        _last: r._date
       };
     });
     META = Object.values(metaMap).map(m => ({serial:m.serial, customer:m.customer, group:m.group, site:m.site}));
@@ -517,6 +541,7 @@ async function boot(){
     META.forEach(m => LABELS[m.serial] = {customer:m.customer, group:m.group, site:m.site});
 
     const used = clean.filter(r => CFG.TYPES_INCLUDED.includes(r["Type"]));
+
     const bySerial = {};
     used.forEach(r => {
       const s = r["Serial Number"];
@@ -554,15 +579,19 @@ async function boot(){
    FILTERS
    ========================================================================= */
 function uniq(arr){ return [...new Set(arr.filter(Boolean))].sort(); }
+
 function populateFilters(){
-  const fill = (selId, list) => {
-    document.getElementById(selId).innerHTML =
-      '<option value="all">All</option>' + list.map(v=>`<option value="${v}">${v}</option>`).join("");
+  const custs = uniq(META.map(m=>m.customer));
+  const sers  = uniq(META.map(m=>m.serial));
+  const grps  = uniq(META.map(m=>m.group));
+  const fill = (sel, list) => {
+    sel.innerHTML = '<option value="all">All</option>' + list.map(v=>`<option value="${v}">${v}</option>`).join("");
   };
-  fill('sCust', uniq(META.map(m=>m.customer)));
-  fill('sSer',  uniq(META.map(m=>m.serial)));
-  fill('sGrp',  uniq(META.map(m=>m.group)));
+  fill(document.getElementById('sCust'), custs);
+  fill(document.getElementById('sSer'), sers);
+  fill(document.getElementById('sGrp'), grps);
 }
+
 function bindEvents(){
   const bind = (inputId, selId, key) => {
     const inp = document.getElementById(inputId), sel = document.getElementById(selId);
@@ -582,23 +611,29 @@ function bindEvents(){
     });
   });
 }
+
 function refreshDropdowns(){
-  const f = pred => META.filter(pred);
-  const custs = uniq(f(m => (filters.serial==='all'||m.serial===filters.serial) && (filters.group==='all'||m.group===filters.group)).map(m=>m.customer));
-  const sers  = uniq(f(m => (filters.customer==='all'||m.customer===filters.customer) && (filters.group==='all'||m.group===filters.group)).map(m=>m.serial));
-  const grps  = uniq(f(m => (filters.customer==='all'||m.customer===filters.customer) && (filters.serial==='all'||m.serial===filters.serial)).map(m=>m.group));
+  const filterBy = (pred) => META.filter(pred);
+  const custs = uniq(filterBy(m => (filters.serial==='all'||m.serial===filters.serial) &&
+                                  (filters.group==='all'||m.group===filters.group)).map(m=>m.customer));
+  const sers  = uniq(filterBy(m => (filters.customer==='all'||m.customer===filters.customer) &&
+                                  (filters.group==='all'||m.group===filters.group)).map(m=>m.serial));
+  const grps  = uniq(filterBy(m => (filters.customer==='all'||m.customer===filters.customer) &&
+                                  (filters.serial==='all'||m.serial===filters.serial)).map(m=>m.group));
   const setOpts = (selId, list, cur) => {
     const sel = document.getElementById(selId);
     sel.innerHTML = '<option value="all">All</option>' + list.map(v=>`<option value="${v}">${v}</option>`).join("");
-    sel.value = (cur !== 'all' && list.includes(cur)) ? cur : 'all';
+    if (cur !== 'all' && list.includes(cur)) sel.value = cur;
+    else { sel.value = 'all'; }
   };
   setOpts('sCust', custs, filters.customer);
   setOpts('sSer', sers, filters.serial);
   setOpts('sGrp', grps, filters.group);
   filters.customer = document.getElementById('sCust').value;
-  filters.serial   = document.getElementById('sSer').value;
-  filters.group    = document.getElementById('sGrp').value;
+  filters.serial = document.getElementById('sSer').value;
+  filters.group = document.getElementById('sGrp').value;
 }
+
 function getFiltered(){
   return META.filter(m => {
     if (filters.customer!=='all' && m.customer!==filters.customer) return false;
@@ -622,6 +657,7 @@ function sortKey(s){
   if (!d) return [1, new Date(2200,0,1), s];
   return [0, d, s];
 }
+
 function sortedSerials(){
   return getFiltered().slice().sort((a,b)=>{
     const ka=sortKey(a), kb=sortKey(b);
@@ -632,7 +668,7 @@ function sortedSerials(){
 }
 
 /* =========================================================================
-   RENDER ALL
+   RENDER: ALL
    ========================================================================= */
 function renderAll(){
   renderLifecycle();
@@ -643,8 +679,7 @@ function renderAll(){
 }
 
 /* =========================================================================
-   RENDER: LIFECYCLE — grouped by Site Name → Customer Number
-   with Machine Group column (comma-separated groups in that site/customer)
+   RENDER: LIFECYCLE
    ========================================================================= */
 function renderLifecycle(){
   const wrap = document.getElementById('lifecycleWrap');
@@ -654,28 +689,14 @@ function renderLifecycle(){
   const groups = {};
   serials.forEach(s => {
     const m = META.find(x=>x.serial===s);
-    const key = m.site + '||' + m.customer;
-    if (!groups[key]) groups[key] = { site:m.site, customer:m.customer, groups:new Set(), serials:[] };
-    groups[key].groups.add(m.group);
+    const key = m.site+'||'+m.customer+'||'+m.group;
+    if (!groups[key]) groups[key] = { site:m.site, customer:m.customer, group:m.group, serials:[] };
     groups[key].serials.push(s);
   });
 
-  const groupList = Object.values(groups).sort((a,b) =>
-    a.site.localeCompare(b.site) || a.customer.localeCompare(b.customer));
-
-  const heat = v => {
-    if (v===null || v===undefined) return "";
-    const intensity = Math.max(0, Math.min(1, (v-1)/Math.max(CFG.TABLE_YEARS-1,1)));
-    const r=255, g=Math.round(50+(230-50)*intensity), b=Math.round(50+(230-50)*intensity);
-    const col = intensity<0.4 ? '#fff' : '#333';
-    return `background:rgb(${r},${g},${b});color:${col};font-weight:bold`;
-  };
-
+  const rows = [];
   let totalMSum=0, totalGSum=0, totalN=0;
-  let html = '<table><caption>Average contract year to first reach 15,000 on meter or fall to 25% margin, grouped by Site Name and Customer Number. Machine Group shows all groups present. Year 1 = first invoice month. Dark red = early, light red = late.</caption>';
-  html += '<thead><tr><th>Site Name</th><th>Customer Number</th><th>Machine Group</th><th>Trucks</th><th>&gt;15,000 (avg yr)</th><th>Margin 25% (avg yr)</th></tr></thead><tbody>';
-
-  groupList.forEach(g => {
+  Object.values(groups).forEach(g => {
     const mY=[], gY=[];
     g.serials.forEach(s => {
       const [my,gy] = HIT_YEAR[s] || [null,null];
@@ -687,31 +708,35 @@ function renderLifecycle(){
     const gAvg = gY.length ? gY.reduce((a,b)=>a+b,0)/gY.length : null;
     if (mAvg!==null){ totalMSum += mAvg*n; }
     if (gAvg!==null){ totalGSum += gAvg*n; totalN += n; }
-    const groupStr = [...g.groups].sort().join(', ');
-    html += `<tr>
-      <td>${g.site}</td>
-      <td>${g.customer}</td>
-      <td>${groupStr}</td>
-      <td>${n}</td>
-      <td style="${heat(mAvg)}">${mAvg!==null?'Year '+mAvg.toFixed(1):'—'}</td>
-      <td style="${heat(gAvg)}">${gAvg!==null?'Year '+gAvg.toFixed(1):'—'}</td>
-    </tr>`;
+    rows.push({ ...g, n, mAvg, gAvg });
   });
-
   const totalMAvg = totalN ? totalMSum/totalN : null;
   const totalGAvg = totalN ? totalGSum/totalN : null;
-  html += `<tr style="background:#f0f4ff;font-weight:700">
-    <td colspan="3">Total</td>
-    <td>${totalN}</td>
+
+  const heat = v => {
+    if (v===null) return "";
+    const intensity = Math.max(0, Math.min(1, (v-1)/Math.max(CFG.TABLE_YEARS-1,1)));
+    const r=255, g=Math.round(50+(230-50)*intensity), b=Math.round(50+(230-50)*intensity);
+    const col = intensity<0.4 ? '#fff' : '#333';
+    return `background:rgb(${r},${g},${b});color:${col};font-weight:bold`;
+  };
+
+  let html = '<table><caption>Average contract year to first reach 15,000 on meter or fall to 25% margin. Year 1 = first invoice month. Dark red = early, light red = late.</caption>';
+  html += '<thead><tr><th>Site Name</th><th>Customer Number</th><th>Machine Group</th><th>Trucks</th><th>&gt;15,000 (avg yr)</th><th>Margin 25% (avg yr)</th></tr></thead><tbody>';
+  rows.forEach(r => {
+    html += `<tr><td>${r.site}</td><td>${r.customer}</td><td>${r.group}</td><td>${r.n}</td>
+      <td style="${heat(r.mAvg)}">${r.mAvg!==null?'Year '+r.mAvg.toFixed(1):'—'}</td>
+      <td style="${heat(r.gAvg)}">${r.gAvg!==null?'Year '+r.gAvg.toFixed(1):'—'}</td></tr>`;
+  });
+  html += `<tr style="background:#f0f4ff;font-weight:700"><td colspan="3">Total</td><td>${totalN}</td>
     <td style="${heat(totalMAvg)}">${totalMAvg!==null?'Year '+totalMAvg.toFixed(1):'—'}</td>
-    <td style="${heat(totalGAvg)}">${totalGAvg!==null?'Year '+totalGAvg.toFixed(1):'—'}</td>
-  </tr>`;
+    <td style="${heat(totalGAvg)}">${totalGAvg!==null?'Year '+totalGAvg.toFixed(1):'—'}</td></tr>`;
   html += '</tbody></table>';
   wrap.innerHTML = html;
 }
 
 /* =========================================================================
-   RENDER: FLEET SUMMARY
+   RENDER: FLEET SUMMARY (number of serials hitting each target per year)
    ========================================================================= */
 function renderFleetSummary(){
   const wrap = document.getElementById('fleetSummaryWrap');
@@ -720,6 +745,8 @@ function renderFleetSummary(){
 
   const years = [];
   for (let y=1;y<=CFG.TABLE_YEARS;y++) years.push(y);
+
+  // group by customer
   const customers = [...new Set(serials.map(s => META.find(m=>m.serial===s).customer))].sort();
 
   const rows = [];
@@ -736,16 +763,22 @@ function renderFleetSummary(){
       if (my !== null && my <= CFG.TABLE_YEARS) meterCounts[my-1]++;
       if (gy !== null && gy <= CFG.TABLE_YEARS) marginCounts[gy-1]++;
     });
-    for (let i=0;i<years.length;i++){ totalMeter[i] += meterCounts[i]; totalMargin[i] += marginCounts[i]; }
+    for (let i=0;i<years.length;i++){
+      totalMeter[i] += meterCounts[i];
+      totalMargin[i] += marginCounts[i];
+    }
     totalTrucks += custSerials.length;
     rows.push({ customer: cust, trucks: custSerials.length, meterCounts, marginCounts });
   });
 
   const meterLabel = `Meter reaches ${CFG.METER_TARGET.toLocaleString()}`;
   const marginLabel = `Margin falls to ${(CFG.MARGIN_TARGET*100).toFixed(0)}%`;
-  const cellStyle = (v, isMeter) => {
-    if (v <= 0) return '';
-    return isMeter ? 'color:#1e40af;background:#dbeafe;font-weight:bold' : 'color:#9b1c1c;background:#f8c9c9;font-weight:bold';
+
+  const cellStyle = (v, isMeter, isTotalCol) => {
+    let st = '';
+    if (v > 0) st = isMeter ? 'color:#1e40af;background:#dbeafe;font-weight:bold' : 'color:#9b1c1c;background:#f8c9c9;font-weight:bold';
+    if (isTotalCol) st += ';font-weight:bold';
+    return st;
   };
 
   let html = '<table><caption>Number of serial numbers reaching each target per contract year (actual + forecast). Year 1 = each machine\'s first invoice month.</caption>';
@@ -758,44 +791,40 @@ function renderFleetSummary(){
     const gTot = r.marginCounts.reduce((a,b)=>a+b,0);
     html += `<tr><td rowspan="2" style="font-weight:600">${r.customer}</td><td rowspan="2">${r.trucks}</td>`;
     html += `<td style="font-weight:600">${meterLabel}</td>`;
-    r.meterCounts.forEach(v => { html += `<td style="${cellStyle(v,true)}">${v>0?v:''}</td>`; });
+    r.meterCounts.forEach((v,i) => { html += `<td style="${cellStyle(v,true,false)}">${v>0?v:''}</td>`; });
     html += `<td style="font-weight:bold">${mTot}</td></tr>`;
     html += `<tr><td style="font-weight:600">${marginLabel}</td>`;
-    r.marginCounts.forEach(v => { html += `<td style="${cellStyle(v,false)}">${v>0?v:''}</td>`; });
+    r.marginCounts.forEach((v,i) => { html += `<td style="${cellStyle(v,false,false)}">${v>0?v:''}</td>`; });
     html += `<td style="font-weight:bold">${gTot}</td></tr>`;
   });
 
+  // total row
   html += `<tr style="background:#f0f4ff;font-weight:700"><td colspan="2">Total</td><td>${meterLabel}</td>`;
-  totalMeter.forEach(v => { html += `<td style="${cellStyle(v,true)}">${v>0?v:''}</td>`; });
+  totalMeter.forEach((v,i) => { html += `<td style="${cellStyle(v,true,false)}">${v>0?v:''}</td>`; });
   html += `<td>${totalMeter.reduce((a,b)=>a+b,0)}</td></tr>`;
   html += `<tr style="background:#f0f4ff;font-weight:700"><td colspan="2"></td><td>${marginLabel}</td>`;
-  totalMargin.forEach(v => { html += `<td style="${cellStyle(v,false)}">${v>0?v:''}</td>`; });
+  totalMargin.forEach((v,i) => { html += `<td style="${cellStyle(v,false,false)}">${v>0?v:''}</td>`; });
   html += `<td>${totalMargin.reduce((a,b)=>a+b,0)}</td></tr>`;
+
   html += '</tbody></table>';
   wrap.innerHTML = html;
 }
 
 /* =========================================================================
-   RENDER: METER — sorted by shortest year to reach 15,000
-   Year hit column rounded to integer
+   RENDER: METER READING (sorted by meter target)
    ========================================================================= */
 function renderMeter(){
   const wrap = document.getElementById('meterWrap');
-  let serials = getFiltered();
-
-  serials.sort((a,b) => {
-    const [my] = HIT_YEAR[a] || [null];
-    const [gy] = HIT_YEAR[b] || [null];
-    const ra = (my !== null && my <= CFG.TABLE_YEARS) ? my : Infinity;
-    const rb = (gy !== null && gy <= CFG.TABLE_YEARS) ? gy : Infinity;
-    if (ra !== rb) return ra - rb;
-    return a.localeCompare(b);
+  const serials = getFiltered().slice().sort((a,b)=>{
+    const ka=sortKey(a), kb=sortKey(b);
+    if (ka[0]!==kb[0]) return ka[0]-kb[0];
+    if (ka[1] instanceof Date && kb[1] instanceof Date) return ka[1]-kb[1];
+    return ka[2].localeCompare(kb[2]);
   });
-
   if (!serials.length){ wrap.innerHTML = '<div class="nodata">No machines match these filters.</div>'; return; }
 
-  let html = '<table><caption>Meter reading at year-end, sorted by shortest contract year to reach 15,000. Grey italics = forecast. Red = at or above 15,000. Green = year lines meet.</caption>';
-  html += '<thead><tr><th>Site</th><th>Customer</th><th>Serial</th><th>Group</th><th>Year hit</th>';
+  let html = '<table><caption>Meter reading at year-end. Grey italics = forecast. Red = at or above 15,000. Green = year lines meet.</caption>';
+  html += '<thead><tr><th>Site</th><th>Customer</th><th>Serial</th><th>Group</th>';
   for (let y=1;y<=CFG.TABLE_YEARS;y++) html += `<th>Year ${y}</th>`;
   html += '</tr></thead><tbody>';
 
@@ -803,9 +832,7 @@ function renderMeter(){
     const m = META.find(x=>x.serial===s);
     const mr = YEAR_METER[s] || {}, fr = YEAR_FC[s] || {};
     const cy = INFO[s] ? INFO[s].cross_year : null;
-    const [my] = HIT_YEAR[s] || [null];
-    const hitStr = (my !== null && my <= CFG.TABLE_YEARS) ? 'Year ' + Math.round(my) : '—';
-    html += `<tr><td>${m.site}</td><td>${m.customer}</td><td>${s}</td><td>${m.group}</td><td style="font-weight:600">${hitStr}</td>`;
+    html += `<tr><td>${m.site}</td><td>${m.customer}</td><td>${s}</td><td>${m.group}</td>`;
     for (let y=1;y<=CFG.TABLE_YEARS;y++){
       const k='Year '+y, v=mr[k], isFc=fr[k]||false;
       let st='', txt='—';
@@ -824,26 +851,20 @@ function renderMeter(){
 }
 
 /* =========================================================================
-   RENDER: MARGIN — sorted by shortest year to fall below 25%
-   Year hit column rounded to integer
+   RENDER: MARGIN (sorted by margin target)
    ========================================================================= */
 function renderMargin(){
   const wrap = document.getElementById('marginWrap');
-  let serials = getFiltered();
-
-  serials.sort((a,b) => {
-    const [,gy] = HIT_YEAR[a] || [null,null];
-    const [,gyb] = HIT_YEAR[b] || [null,null];
-    const ra = (gy !== null && gy !== undefined && gy <= CFG.TABLE_YEARS) ? gy : Infinity;
-    const rb = (gyb !== null && gyb !== undefined && gyb <= CFG.TABLE_YEARS) ? gyb : Infinity;
-    if (ra !== rb) return ra - rb;
-    return a.localeCompare(b);
+  const serials = getFiltered().slice().sort((a,b)=>{
+    const ka=sortKey(a), kb=sortKey(b);
+    if (ka[0]!==kb[0]) return ka[0]-kb[0];
+    if (ka[1] instanceof Date && kb[1] instanceof Date) return ka[1]-kb[1];
+    return ka[2].localeCompare(kb[2]);
   });
-
   if (!serials.length){ wrap.innerHTML = '<div class="nodata">No machines match these filters.</div>'; return; }
 
-  let html = '<table><caption>Margin at year-end, sorted by shortest contract year to fall below 25%. Grey italics = forecast. Red = at or below 25%. Green = year lines meet.</caption>';
-  html += '<thead><tr><th>Site</th><th>Customer</th><th>Serial</th><th>Group</th><th>Year hit</th>';
+  let html = '<table><caption>Margin at year-end. Grey italics = forecast. Red = at or below 25%. Green = year lines meet.</caption>';
+  html += '<thead><tr><th>Site</th><th>Customer</th><th>Serial</th><th>Group</th>';
   for (let y=1;y<=CFG.TABLE_YEARS;y++) html += `<th>Year ${y}</th>`;
   html += '</tr></thead><tbody>';
 
@@ -851,9 +872,7 @@ function renderMargin(){
     const m = META.find(x=>x.serial===s);
     const mr = YEAR_MARGIN[s] || {}, fr = YEAR_FC[s] || {};
     const cy = INFO[s] ? INFO[s].cross_year : null;
-    const [,gy] = HIT_YEAR[s] || [null,null];
-    const hitStr = (gy !== null && gy !== undefined && gy <= CFG.TABLE_YEARS) ? 'Year ' + Math.round(gy) : '—';
-    html += `<tr><td>${m.site}</td><td>${m.customer}</td><td>${s}</td><td>${m.group}</td><td style="font-weight:600">${hitStr}</td>`;
+    html += `<tr><td>${m.site}</td><td>${m.customer}</td><td>${s}</td><td>${m.group}</td>`;
     for (let y=1;y<=CFG.TABLE_YEARS;y++){
       const k='Year '+y, v=mr[k], isFc=fr[k]||false;
       let st='', txt='—';
@@ -872,7 +891,7 @@ function renderMargin(){
 }
 
 /* =========================================================================
-   RENDER: FORECAST SUMMARY (years rounded to integers)
+   RENDER: FORECAST (summary + table + chart)
    ========================================================================= */
 function renderForecast(){
   const serials = sortedSerials();
@@ -892,11 +911,10 @@ function renderForecast(){
   const when = (d, done, noneText) => {
     if (done) return "already reached (actual data)";
     if (!d) return noneText;
-    const yr = Math.round(contractYear(d, r.months[0]));
-    return `${fmtMonth(d)} (Year ${yr})`;
+    return `${fmtMonth(d)} (Year ${contractYear(d, r.months[0])})`;
   };
   const meetTxt = a.cross_date
-    ? `${fmtMonth(a.cross_date)} (Year ${Math.round(a.cross_year)}) — meter ~ ${Math.round(a.cross_meter).toLocaleString()}, margin ~ ${(a.cross_margin*100).toFixed(0)}%`
+    ? `${fmtMonth(a.cross_date)} (Year ${a.cross_year}) — meter ~ ${Math.round(a.cross_meter).toLocaleString()}, margin ~ ${(a.cross_margin*100).toFixed(0)}%`
     : "not within the forecast horizon";
 
   let h = `<div class="sumbox">`;
@@ -966,6 +984,7 @@ function drawChart(s){
 
   const fullMeter = a.full_meter, fullMargin = a.full_margin;
   const meterS = a.meter_s, marginS = a.margin_s;
+  const lastAct = r.months[r.months.length-1];
   const allDates = r.months.concat(r.future);
   const horizonEnd = allDates[allDates.length-1];
   const splitIdx = r.months.length;
