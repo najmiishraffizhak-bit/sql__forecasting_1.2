@@ -472,7 +472,8 @@ function buildHitYears(serials, results, info){
     let mHit=null, gHit=null;
     for (let i=0;i<a.full_meter.length;i++) if (isNum(a.full_meter[i]) && a.full_meter[i] >= CFG.METER_TARGET){ mHit = allDates[i]; break; }
     for (let i=0;i<a.full_margin.length;i++) if (isNum(a.full_margin[i]) && a.full_margin[i] <= CFG.MARGIN_TARGET){ gHit = allDates[i]; break; }
-    out[s] = [mHit ? contractYear(mHit, start) : null, gHit ? contractYear(gHit, start) : null];
+    out[s] = [mHit ? Math.round(contractYear(mHit, start)) : null,
+              gHit ? Math.round(contractYear(gHit, start)) : null];
   });
   return out;
 }
@@ -643,22 +644,22 @@ function renderAll(){
 
 /* =========================================================================
    RENDER: LIFECYCLE — grouped by Site Name → Customer Number
+   with Machine Group column (comma-separated groups in that site/customer)
    ========================================================================= */
 function renderLifecycle(){
   const wrap = document.getElementById('lifecycleWrap');
   const serials = getFiltered();
   if (!serials.length){ wrap.innerHTML = '<div class="nodata">No machines match these filters.</div>'; return; }
 
-  // group by site + customer
   const groups = {};
   serials.forEach(s => {
     const m = META.find(x=>x.serial===s);
     const key = m.site + '||' + m.customer;
-    if (!groups[key]) groups[key] = { site:m.site, customer:m.customer, serials:[] };
+    if (!groups[key]) groups[key] = { site:m.site, customer:m.customer, groups:new Set(), serials:[] };
+    groups[key].groups.add(m.group);
     groups[key].serials.push(s);
   });
 
-  // sort groups by site then customer
   const groupList = Object.values(groups).sort((a,b) =>
     a.site.localeCompare(b.site) || a.customer.localeCompare(b.customer));
 
@@ -671,8 +672,8 @@ function renderLifecycle(){
   };
 
   let totalMSum=0, totalGSum=0, totalN=0;
-  let html = '<table><caption>Average contract year to first reach 15,000 on meter or fall to 25% margin, grouped by Site Name and Customer Number. Year 1 = first invoice month. Dark red = early, light red = late.</caption>';
-  html += '<thead><tr><th>Site Name</th><th>Customer Number</th><th>Trucks</th><th>&gt;15,000 (avg yr)</th><th>Margin 25% (avg yr)</th></tr></thead><tbody>';
+  let html = '<table><caption>Average contract year to first reach 15,000 on meter or fall to 25% margin, grouped by Site Name and Customer Number. Machine Group shows all groups present. Year 1 = first invoice month. Dark red = early, light red = late.</caption>';
+  html += '<thead><tr><th>Site Name</th><th>Customer Number</th><th>Machine Group</th><th>Trucks</th><th>&gt;15,000 (avg yr)</th><th>Margin 25% (avg yr)</th></tr></thead><tbody>';
 
   groupList.forEach(g => {
     const mY=[], gY=[];
@@ -686,9 +687,11 @@ function renderLifecycle(){
     const gAvg = gY.length ? gY.reduce((a,b)=>a+b,0)/gY.length : null;
     if (mAvg!==null){ totalMSum += mAvg*n; }
     if (gAvg!==null){ totalGSum += gAvg*n; totalN += n; }
+    const groupStr = [...g.groups].sort().join(', ');
     html += `<tr>
       <td>${g.site}</td>
       <td>${g.customer}</td>
+      <td>${groupStr}</td>
       <td>${n}</td>
       <td style="${heat(mAvg)}">${mAvg!==null?'Year '+mAvg.toFixed(1):'—'}</td>
       <td style="${heat(gAvg)}">${gAvg!==null?'Year '+gAvg.toFixed(1):'—'}</td>
@@ -698,7 +701,7 @@ function renderLifecycle(){
   const totalMAvg = totalN ? totalMSum/totalN : null;
   const totalGAvg = totalN ? totalGSum/totalN : null;
   html += `<tr style="background:#f0f4ff;font-weight:700">
-    <td colspan="2">Total</td>
+    <td colspan="3">Total</td>
     <td>${totalN}</td>
     <td style="${heat(totalMAvg)}">${totalMAvg!==null?'Year '+totalMAvg.toFixed(1):'—'}</td>
     <td style="${heat(totalGAvg)}">${totalGAvg!==null?'Year '+totalGAvg.toFixed(1):'—'}</td>
@@ -774,12 +777,12 @@ function renderFleetSummary(){
 
 /* =========================================================================
    RENDER: METER — sorted by shortest year to reach 15,000
+   Year hit column rounded to integer
    ========================================================================= */
 function renderMeter(){
   const wrap = document.getElementById('meterWrap');
   let serials = getFiltered();
 
-  // sort: shortest contract year to meter hit first; non-hits last
   serials.sort((a,b) => {
     const [my] = HIT_YEAR[a] || [null];
     const [gy] = HIT_YEAR[b] || [null];
@@ -801,7 +804,7 @@ function renderMeter(){
     const mr = YEAR_METER[s] || {}, fr = YEAR_FC[s] || {};
     const cy = INFO[s] ? INFO[s].cross_year : null;
     const [my] = HIT_YEAR[s] || [null];
-    const hitStr = (my !== null && my <= CFG.TABLE_YEARS) ? 'Year ' + my : '—';
+    const hitStr = (my !== null && my <= CFG.TABLE_YEARS) ? 'Year ' + Math.round(my) : '—';
     html += `<tr><td>${m.site}</td><td>${m.customer}</td><td>${s}</td><td>${m.group}</td><td style="font-weight:600">${hitStr}</td>`;
     for (let y=1;y<=CFG.TABLE_YEARS;y++){
       const k='Year '+y, v=mr[k], isFc=fr[k]||false;
@@ -822,12 +825,12 @@ function renderMeter(){
 
 /* =========================================================================
    RENDER: MARGIN — sorted by shortest year to fall below 25%
+   Year hit column rounded to integer
    ========================================================================= */
 function renderMargin(){
   const wrap = document.getElementById('marginWrap');
   let serials = getFiltered();
 
-  // sort: shortest contract year to margin hit first; non-hits last
   serials.sort((a,b) => {
     const [,gy] = HIT_YEAR[a] || [null,null];
     const [,gyb] = HIT_YEAR[b] || [null,null];
@@ -849,7 +852,7 @@ function renderMargin(){
     const mr = YEAR_MARGIN[s] || {}, fr = YEAR_FC[s] || {};
     const cy = INFO[s] ? INFO[s].cross_year : null;
     const [,gy] = HIT_YEAR[s] || [null,null];
-    const hitStr = (gy !== null && gy !== undefined && gy <= CFG.TABLE_YEARS) ? 'Year ' + gy : '—';
+    const hitStr = (gy !== null && gy !== undefined && gy <= CFG.TABLE_YEARS) ? 'Year ' + Math.round(gy) : '—';
     html += `<tr><td>${m.site}</td><td>${m.customer}</td><td>${s}</td><td>${m.group}</td><td style="font-weight:600">${hitStr}</td>`;
     for (let y=1;y<=CFG.TABLE_YEARS;y++){
       const k='Year '+y, v=mr[k], isFc=fr[k]||false;
@@ -886,7 +889,6 @@ function renderForecast(){
   const m = META.find(x=>x.serial===s);
   const r = RESULTS[s], a = INFO[s];
 
-  // Rounded integer year in the statement
   const when = (d, done, noneText) => {
     if (done) return "already reached (actual data)";
     if (!d) return noneText;
